@@ -1,6 +1,6 @@
 # Brick Track Planner
 
-Planificador de layouts de vías de tren LEGO City (60205, 60238, 60335 y otros sets). Español, inglés y alemán.
+Planificador de layouts de vías de tren LEGO® City (60205, 60238, 60335 y otros sets). Español, inglés y alemán.
 
 ```
 npm install
@@ -25,4 +25,10 @@ Al subir cambios a la rama `main`, `.github/workflows/pages.yml` publica la app 
 
 Los layouts se guardan en el navegador; usa «Guardar archivo» para tener una copia.
 
-Herramienta no oficial. LEGO® es una marca del Grupo LEGO, que no la patrocina ni avala.
+## Licencia
+
+© 2026 Asiak3. [PolyForm Strict 1.0.0](LICENSE.md): puedes usar la app sin fines comerciales, pero no modificarla, redistribuirla ni usarla para ganar dinero. No es una licencia de código abierto. Los paquetes de terceros mantienen [las suyas](public/third-party-licenses.txt).
+
+*Free for noncommercial use only. No modification, redistribution or commercial use.*
+
+La licencia no cubre marcas ajenas. Herramienta no oficial: LEGO® es una marca del Grupo LEGO, que no la patrocina, autoriza ni avala.

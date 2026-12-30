@@ -1,6 +1,7 @@
 {
-  "name": "lego-train-tracks",
+  "name": "brick-track-planner",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE.md",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
