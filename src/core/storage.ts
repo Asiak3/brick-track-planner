@@ -3,7 +3,7 @@ import type { Inventory } from './budget'
 import { MAX_RATINGS, TRAITS, type Rating, type Traits } from './taste'
 import { THEMES, type Style, type Theme } from './themes'
 import type { Piece } from './geometry'
-import { newId, type Table } from './layout'
+import { newId, template, type Table } from './layout'
 
 /** Kept with an unedited generated circuit, so that it can be rated. */
 export interface Generated { id: string; theme: Theme; traits: Traits }
@@ -13,7 +13,7 @@ export const SHAPES = ['any', ...THEMES] as const
 export type Shape = (typeof SHAPES)[number]
 export const MODES = ['stock', 'budget', 'consume'] as const
 export type Mode = (typeof MODES)[number]
-export interface Settings { tolerance: number; flexLimit: number; mode: Mode; deduct: boolean; autoFlex: boolean; style: Style; shape: Shape; useTaste: boolean; /** Show runs of equal pieces with their count. */ sections: boolean }
+export interface Settings { tolerance: number; flexLimit: number; mode: Mode; deduct: boolean; autoFlex: boolean; style: Style; shape: Shape; useTaste: boolean; /** Show runs of equal pieces with their count. */ sections: boolean; /** Number of pieces on each run. */ counts: boolean }
 export interface Saved { docs: Doc[]; current: string; inventory: Inventory; settings: Settings; lang: string | null; ratings: Rating[] }
 
 const KEY = 'brick-track-planner:v1'
@@ -53,11 +53,12 @@ export function parseDoc(raw: unknown): Doc | null {
 }
 
 export function load(untitled: string): Saved {
-  let raw: Record<string, unknown> = {}
-  try { raw = rec(JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { /* unreadable: start fresh */ }
+  let raw: Record<string, unknown> = {}, text: string | null = null
+  try { text = localStorage.getItem(KEY); raw = rec(JSON.parse(text ?? '{}')) } catch { /* unreadable: start fresh */ }
   const list = Array.isArray(raw.docs) ? raw.docs : []
   const docs = list.flatMap((d): Doc[] => { const p = parseDoc(d); return p ? [{ ...p, id: String(rec(d).id), generated: parseGenerated(rec(d).generated) }] : [] })
-  if (!docs.length) docs.push(newDoc(untitled))
+  // The very first visit starts with an example instead of an empty table.
+  if (!docs.length) docs.push(text === null ? { ...newDoc(untitled), pieces: template('oval', DEFAULT_TABLE).pieces } : newDoc(untitled))
   const inv = rec(raw.inventory), sets = rec(inv.sets), loose = rec(inv.loose), s = rec(raw.settings)
   const inventory: Inventory = { sets: {}, loose: emptyCounts() }
   if (raw.inventory) {
@@ -68,7 +69,7 @@ export function load(untitled: string): Saved {
     docs, current: docs.some(d => d.id === raw.current) ? String(raw.current) : docs[0].id, inventory,
     settings: {
       tolerance: num(s.tolerance, 1, 0.1, 2), flexLimit: num(s.flexLimit, 8, 0, 20),
-      mode: MODES.find(m => m === s.mode) ?? 'stock', deduct: s.deduct !== false, autoFlex: s.autoFlex !== false, style: s.style === 'most' ? 'most' : 'pretty', shape: SHAPES.find(x => x === s.shape) ?? 'any', useTaste: s.useTaste !== false, sections: s.sections !== false,
+      mode: MODES.find(m => m === s.mode) ?? 'stock', deduct: s.deduct !== false, autoFlex: s.autoFlex !== false, style: s.style === 'most' ? 'most' : 'pretty', shape: SHAPES.find(x => x === s.shape) ?? 'any', useTaste: s.useTaste !== false, sections: s.sections !== false, counts: s.counts !== false,
     },
     ratings: (Array.isArray(raw.ratings) ? raw.ratings : []).flatMap(x => {
       const g = parseGenerated(x), stars = rec(x).stars

@@ -15,7 +15,7 @@ import { download, fileName, rasterise } from './exportImage'
 const PAPERS = { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] } as const
 type Paper = keyof typeof PAPERS
 interface Options { paper: Paper; turn: 'auto' | 'landscape' | 'portrait'; list: boolean; table: boolean; sections: boolean }
-interface Source { doc: Doc; need: Counts; t: Dict; lang: Lang; sections: Section[] }
+interface Source { doc: Doc; need: Counts; t: Dict; lang: Lang; sections: Section[]; counts: boolean }
 
 /** Page size in mm. 'auto' follows the shape of the drawing. */
 function pageSize(o: Options, doc: Doc) {
@@ -29,7 +29,7 @@ function area(o: Options, doc: Doc) {
 }
 
 /** The printed page, drawn in millimetres. White background, to save ink. */
-function Page({ doc, need, t, lang, sections, o }: Source & { o: Options }) {
+function Page({ doc, need, t, lang, sections, counts, o }: Source & { o: Options }) {
   const { w, h } = pageSize(o, doc), m = 12, b = area(o, doc), table = tableStuds(doc.table)
   const nf = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 })
   const rows = PIECE_TYPES.filter(k => need[k] > 0), size = layoutBounds(doc.pieces)!
@@ -54,7 +54,7 @@ function Page({ doc, need, t, lang, sections, o }: Source & { o: Options }) {
         {o.table && doc.table.enabled && <rect width={table.w} height={table.h} fill="#f4f7f2" stroke="#8a6b48" strokeWidth={0.5 / s} />}
         {doc.pieces.map(p => <PieceShape key={p.id} piece={p} />)}
         <JointLines pieces={doc.pieces} />
-        {o.sections && <SectionMarks sections={sections} size={Math.min(8, 4 / s)} />}
+        {o.sections && <SectionMarks labels={counts} sections={sections} size={Math.min(8, 4 / s)} />}
       </g>
       {o.list && <g>
         <path d={`M${m} ${listY - 5}H${w - m}`} stroke="#c6cdd2" strokeWidth={0.3} />

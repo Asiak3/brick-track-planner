@@ -79,6 +79,8 @@ export function SidePanel(p: Props) {
           <h2>{t.pieces.flex}</h2>
           <label className="check"><input type="checkbox" checked={settings.autoFlex} onChange={e => p.setSettings({ ...settings, autoFlex: e.target.checked })} />{t.autoFlex}</label>
           <p className="hint">{t.autoFlexHint}</p>
+          <label className="check"><input type="checkbox" checked={settings.counts} onChange={e => p.setSettings({ ...settings, counts: e.target.checked })} />{t.counts}</label>
+          <p className="hint">{t.countsHint}</p>
           <h2>{t.flexLimit}</h2>
           <label className="slider"><input type="range" aria-label={t.flexLimit} min={0} max={20} step={0.5} value={settings.flexLimit} onChange={e => p.setSettings({ ...settings, flexLimit: +e.target.value })} />
             <output>{settings.flexLimit}°</output></label>

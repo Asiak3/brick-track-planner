@@ -407,7 +407,7 @@ export function App() {
         <div className="group end">
           <button className="btn" onClick={() => fileRef.current!.click()}>{t.import}</button>
           <button className="btn" onClick={() => download(new Blob([JSON.stringify({ name: doc.name, table, pieces }, null, 1)], { type: 'application/json' }), fileName(doc.name) + '.json')}>{t.export}</button>
-          <button className="btn" disabled={!pieces.length} onClick={() => exportImage(doc, need, t, data.settings.sections ? sections : null).catch(() => say(t.imageError))}>{t.image}</button>
+          <button className="btn" disabled={!pieces.length} onClick={() => exportImage(doc, need, t, data.settings.sections ? sections : null, data.settings.counts).catch(() => say(t.imageError))}>{t.image}</button>
           <button className="btn" disabled={!pieces.length} onClick={() => setPrinting(true)}>{t.print}</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { void importFile(e.target.files?.[0]); e.target.value = '' }} />
           <select aria-label={t.language} value={lang} onChange={e => { const v = e.target.value; setData(d => ({ ...d, lang: v })); e.target.blur() }}>
@@ -478,7 +478,7 @@ export function App() {
 
       <main onPointerMove={e => { mouse.current = { clientX: e.clientX, clientY: e.clientY } }} onPointerLeave={() => { mouse.current = null }}>
         <Canvas svgRef={svgRef} view={view} setView={setView} pieces={pieces} table={table} conn={conn} active={act} selection={selection}
-          overlaps={overlaps} outside={outside} tolerance={tolerance} ghost={ghost} sections={data.settings.sections ? sections : null} t={t}
+          overlaps={overlaps} outside={outside} tolerance={tolerance} ghost={ghost} sections={data.settings.sections ? sections : null} counts={data.settings.counts} t={t}
           onSelect={setSelection} onActive={a => { setActive(a); setSelection([]) }}
           onMove={movePieces} onTable={resizeTable} />
         {!pieces.length && !ghost && <div className="empty"><b>{t.emptyTitle}</b><span>{t.emptyText}</span></div>}
@@ -539,7 +539,7 @@ export function App() {
         ratings={data.ratings.length} onForget={() => { if (confirm(t.confirmForget)) setData(d => ({ ...d, ratings: [] })) }}
         setTable={tb => setDoc({ table: tb })}
         onCentre={() => { const ps = centreOn(pieces, table); if (ps.length) commit({ pieces: ps, active: act, generated: doc.generated }); fit(ps) }} />
-      {printing && <PrintDialog sections={sections} doc={doc} need={need} t={t} lang={lang} onClose={() => setPrinting(false)} onError={() => say(t.imageError)} />}
+      {printing && <PrintDialog sections={sections} counts={data.settings.counts} doc={doc} need={need} t={t} lang={lang} onClose={() => setPrinting(false)} onError={() => say(t.imageError)} />}
     </div>
   )
 }

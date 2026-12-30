@@ -37,7 +37,7 @@ interface Props {
   view: View; setView: (f: (v: View) => View) => void
   pieces: Piece[]; table: Table; conn: Connections; active: PortRef | null; selection: string[]
   overlaps: Set<string>; outside: Set<string>; tolerance: number
-  ghost: { piece: Piece; at: Pt | null } | null; sections: Section[] | null
+  ghost: { piece: Piece; at: Pt | null } | null; sections: Section[] | null; counts: boolean
   onSelect: (ids: string[]) => void; onActive: (p: PortRef) => void
   onMove: (pieces: Piece[]) => void; /** The table grew by `shift` studs on the left and at the top. */
   onTable: (t: Table, shift: Pt) => void
@@ -235,7 +235,7 @@ export function Canvas(p: Props) {
           </g>
         ))}
         <JointLines pieces={shown} />
-        {!moving && p.sections && <SectionMarks sections={p.sections} size={Math.min(9, 17 * u)} />}
+        {!moving && p.sections && <SectionMarks labels={p.counts} sections={p.sections} size={Math.min(9, 17 * u)} />}
         {p.ghost && <g opacity={0.65} pointerEvents="none"><PieceShape piece={p.ghost.piece} tint="#1769e0" /></g>}
         {!moving && conn.joints.filter(j => j.gap > 0.25).map((j, i) =>
           <circle key={i} cx={j.at.x} cy={j.at.y} r={Math.max(2, 6 * u)} fill="none" stroke="#e07b00" strokeWidth={2 * u} pointerEvents="none" />)}

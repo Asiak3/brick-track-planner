@@ -17,7 +17,7 @@ export function download(blob: Blob, name: string) {
 }
 export const fileName = (name: string) => (name.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'layout')
 
-export async function exportImage(doc: Doc, need: Counts, t: Dict, sections: Section[] | null) {
+export async function exportImage(doc: Doc, need: Counts, t: Dict, sections: Section[] | null, counts: boolean) {
   const b = layoutBounds(doc.pieces) ?? { x0: 0, y0: 0, x1: 100, y1: 60 }
   const size = tableStuds(doc.table), m = 6
   if (doc.table.enabled) { b.x0 = Math.min(b.x0, 0); b.y0 = Math.min(b.y0, 0); b.x1 = Math.max(b.x1, size.w); b.y1 = Math.max(b.y1, size.h) }
@@ -34,7 +34,7 @@ export async function exportImage(doc: Doc, need: Counts, t: Dict, sections: Sec
         {doc.table.enabled && <rect width={size.w} height={size.h} fill="#cfe0c8" />}
         {doc.pieces.map(p => <PieceShape key={p.id} piece={p} />)}
         <JointLines pieces={doc.pieces} />
-        {sections && <SectionMarks sections={sections} size={6} />}
+        {sections && <SectionMarks labels={counts} sections={sections} size={6} />}
       </g>
       <text x={tx} y={m + f} fontSize={f} fontWeight="700" fill="#222b33">{doc.name}</text>
       {doc.table.enabled && <text x={tx} y={m + f * 2.5} fontSize={f * 0.75} fill="#5b666f">{doc.table.w} × {doc.table.h} cm</text>}
