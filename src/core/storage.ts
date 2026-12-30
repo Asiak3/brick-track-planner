@@ -1,0 +1,83 @@
+import { PIECE_TYPES, SETS, emptyCounts } from './catalog'
+import type { Inventory } from './budget'
+import { MAX_RATINGS, TRAITS, type Rating, type Traits } from './taste'
+import { THEMES, type Style, type Theme } from './themes'
+import type { Piece } from './geometry'
+import { newId, type Table } from './layout'
+
+/** Kept with an unedited generated circuit, so that it can be rated. */
+export interface Generated { id: string; theme: Theme; traits: Traits }
+export interface Doc { id: string; name: string; pieces: Piece[]; table: Table; generated?: Generated }
+/** Outline for generated circuits; 'any' draws one each time. */
+export const SHAPES = ['any', ...THEMES] as const
+export type Shape = (typeof SHAPES)[number]
+export const MODES = ['stock', 'budget', 'consume'] as const
+export type Mode = (typeof MODES)[number]
+export interface Settings { tolerance: number; flexLimit: number; mode: Mode; deduct: boolean; autoFlex: boolean; style: Style; shape: Shape; useTaste: boolean; /** Show runs of equal pieces with their count. */ sections: boolean }
+export interface Saved { docs: Doc[]; current: string; inventory: Inventory; settings: Settings; lang: string | null; ratings: Rating[] }
+
+const KEY = 'brick-track-planner:v1'
+export const TABLE_MIN = 40, TABLE_MAX = 2000
+const DEFAULT_TABLE: Table = { enabled: true, w: 200, h: 160 }
+
+const num = (v: unknown, fallback: number, min: number, max: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
+
+export const newDoc = (name: string): Doc => ({ id: newId(), name, pieces: [], table: { ...DEFAULT_TABLE } })
+
+function parseGenerated(raw: unknown): Generated | undefined {
+  const g = rec(raw), t = rec(g.traits), theme = THEMES.find(x => x === g.theme)
+  if (typeof g.id !== 'string' || !theme || !TRAITS.every(k => typeof t[k] === 'number' && Number.isFinite(t[k]))) return undefined
+  return { id: g.id.slice(0, 40), theme, traits: Object.fromEntries(TRAITS.map(k => [k, num(t[k], 0, 0, 2)])) as Traits }
+}
+
+/** Files and saved data are untrusted: rebuild a clean document or return null. */
+export function parseDoc(raw: unknown): Doc | null {
+  const d = rec(raw)
+  if (!Array.isArray(d.pieces) || d.pieces.length > 5000) return null
+  const pieces: Piece[] = []
+  for (const item of d.pieces) {
+    const p = rec(item)
+    const type = PIECE_TYPES.find(t => t === p.type)
+    if (!type || ![p.x, p.y, p.a].every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5)) return null
+    const piece: Piece = { id: newId(), type, x: p.x as number, y: p.y as number, a: p.a as number }
+    if (type === 'flex') piece.bend = num(p.bend, 0, -20, 20)
+    pieces.push(piece)
+  }
+  const t = rec(d.table)
+  return {
+    id: newId(), name: typeof d.name === 'string' ? d.name.slice(0, 80) : '', pieces,
+    table: { enabled: t.enabled !== false, w: num(t.w, 200, TABLE_MIN, TABLE_MAX), h: num(t.h, 160, TABLE_MIN, TABLE_MAX) },
+  }
+}
+
+export function load(untitled: string): Saved {
+  let raw: Record<string, unknown> = {}
+  try { raw = rec(JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { /* unreadable: start fresh */ }
+  const list = Array.isArray(raw.docs) ? raw.docs : []
+  const docs = list.flatMap((d): Doc[] => { const p = parseDoc(d); return p ? [{ ...p, id: String(rec(d).id), generated: parseGenerated(rec(d).generated) }] : [] })
+  if (!docs.length) docs.push(newDoc(untitled))
+  const inv = rec(raw.inventory), sets = rec(inv.sets), loose = rec(inv.loose), s = rec(raw.settings)
+  const inventory: Inventory = { sets: {}, loose: emptyCounts() }
+  if (raw.inventory) {
+    for (const x of SETS) inventory.sets[x.id] = Math.floor(num(sets[x.id], 0, 0, 999))
+    for (const k of PIECE_TYPES) inventory.loose[k] = Math.floor(num(loose[k], 0, 0, 9999))
+  } else inventory.sets = { '60205': 1, '60238': 1, '60335': 1 }
+  return {
+    docs, current: docs.some(d => d.id === raw.current) ? String(raw.current) : docs[0].id, inventory,
+    settings: {
+      tolerance: num(s.tolerance, 1, 0.1, 2), flexLimit: num(s.flexLimit, 8, 0, 20),
+      mode: MODES.find(m => m === s.mode) ?? 'stock', deduct: s.deduct !== false, autoFlex: s.autoFlex !== false, style: s.style === 'most' ? 'most' : 'pretty', shape: SHAPES.find(x => x === s.shape) ?? 'any', useTaste: s.useTaste !== false, sections: s.sections !== false,
+    },
+    ratings: (Array.isArray(raw.ratings) ? raw.ratings : []).flatMap(x => {
+      const g = parseGenerated(x), stars = rec(x).stars
+      return g && typeof stars === 'number' && stars >= 1 && stars <= 5 ? [{ ...g, stars: Math.round(stars) }] : []
+    }).slice(-MAX_RATINGS),
+    lang: typeof raw.lang === 'string' ? raw.lang : null,
+  }
+}
+
+export function save(data: Saved): boolean {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); return true } catch { return false }
+}
