@@ -6,7 +6,8 @@ import type { TemplateId } from './core/layout'
 
 export const LANGS = ['en', 'es', 'de'] as const
 export type Lang = (typeof LANGS)[number]
-export const detectLang = (): Lang => LANGS.find(l => navigator.language.toLowerCase().startsWith(l)) ?? 'en'
+/** Used until the user picks a language. */
+export const DEFAULT_LANG: Lang = 'en'
 
 const en = {
   consumeMode: 'Use up',

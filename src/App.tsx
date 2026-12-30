@@ -14,7 +14,7 @@ import {
 import { freeSpot } from './core/paste'
 import { findSections, type SectionKind } from './core/sections'
 import { MODES, SHAPES, load, newDoc, parseDoc, save, type Doc, type Generated, type Saved } from './core/storage'
-import { DICTS, LANGS, detectLang, fill, type Lang } from './i18n'
+import { DICTS, LANGS, DEFAULT_LANG, fill, type Lang } from './i18n'
 import { Canvas, SNAP_RADIUS, fitView, zoomAt, type View } from './ui/Canvas'
 import { PieceShape } from './ui/PieceShape'
 import { PrintDialog } from './ui/PrintDialog'
@@ -51,7 +51,7 @@ function ToolIcon({ tool }: { tool: Tool }) {
 const GENERATE_MS = 2500
 
 export function App() {
-  const [data, setData] = useState<Saved>(() => load(DICTS[detectLang()].untitled))
+  const [data, setData] = useState<Saved>(() => load(DICTS[DEFAULT_LANG].untitled))
   const [active, setActive] = useState<PortRef | null>(null)
   const [selection, setSelection] = useState<string[]>([])
   const [history, setHistory] = useState<History>(NO_HISTORY)
@@ -70,7 +70,7 @@ export function App() {
   const [report, setReport] = useState<GenerateResult | null>(null)
   const workers = useRef<Worker[]>([])
 
-  const lang: Lang = LANGS.find(l => l === data.lang) ?? detectLang()
+  const lang: Lang = LANGS.find(l => l === data.lang) ?? DEFAULT_LANG
   const t = DICTS[lang]
   const nf = useMemo(() => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }), [lang])
   const doc = data.docs.find(d => d.id === data.current)!

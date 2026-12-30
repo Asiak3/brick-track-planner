@@ -64,7 +64,7 @@ export function load(untitled: string): Saved {
   if (raw.inventory) {
     for (const x of SETS) inventory.sets[x.id] = Math.floor(num(sets[x.id], 0, 0, 999))
     for (const k of PIECE_TYPES) inventory.loose[k] = Math.floor(num(loose[k], 0, 0, 9999))
-  } else inventory.sets = { '60205': 1, '60238': 1, '60335': 1 }
+  } else inventory.sets = { '60205': 1, '60238': 1, '60335': 1, '60337': 1 }
   return {
     docs, current: docs.some(d => d.id === raw.current) ? String(raw.current) : docs[0].id, inventory,
     settings: {
