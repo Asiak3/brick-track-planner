@@ -10,7 +10,8 @@ import { layoutBounds, norm, transform, type Piece, type Pose } from './geometry
 import { appeal, type Taste, type Traits } from './taste'
 import type { Style, Theme } from './themes'
 import { Heap, dubins } from './close'
-import { centreOn, portsMeet, tableStuds, type Table } from './layout'
+import { centreOn, placeBox, portsMeet, type Table } from './layout'
+import { circlesOf, fieldOf, findSpot, type Spot } from './room'
 
 type Step =
   | { t: 'S' | 'L' | 'R' | 'F' | 'C' }
@@ -186,6 +187,17 @@ function fits(items: Item[], w: number, h: number): boolean {
   return true
 }
 
+const circles = new WeakMap<Laid, number[]>()
+function circlesOfItems(items: Item[]): number[] {
+  const out: number[] = []
+  for (const { l, x, y } of items) {
+    let c = circles.get(l)
+    if (!c) circles.set(l, c = circlesOf(pieceOf(l, 0, 0, '')))
+    for (let i = 0; i < c.length; i += 3) out.push(c[i] + x, c[i + 1] + y, c[i + 2])
+  }
+  return out
+}
+
 /** Fresh starts per run. */
 const SPLIT = 3
 
@@ -275,14 +287,24 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
   const pick = <T,>(a: T[]): T => a[int(a.length)]
   const side = (): 1 | -1 => (rnd() < 0.5 ? 1 : -1)
 
-  const size = tableStuds(table), w = table.enabled ? size.w : 1e6, h = table.enabled ? size.h : 1e6
+  const box = placeBox(table), w = box ? box.x1 - box.x0 : 1e6, h = box ? box.y1 - box.y0 : 1e6
+  // In a room that is not a rectangle, a plan must also find a free place between the walls.
+  const field = table.room && fieldOf(table.room)
+  let spot: Spot | null = null
+  const fitsIn = (items: Item[]) => {
+    if (!fits(items, w, h)) return false
+    if (!field) return true
+    const found = findSpot(circlesOfItems(items), field, spot)
+    if (found) spot = found
+    return !!found
+  }
   const everything = total(have)
   /** General quality plus personal taste. The factor makes a clear preference worth about two shortcuts. */
   const rate = (plan: Plan, count: Counts) =>
     quality(plan, count, style, have.curve - count.curve) + (taste ? 45 * appeal(taste, traitsOf(plan, count, everything)) : 0)
   const perTurn = flexLimit > 0 ? Math.max(2, Math.ceil(22.5 / flexLimit)) : Infinity
   const deadline = performance.now() + ms
-  let best: { plan: Plan; pieces: Piece[]; score: number } | null = null
+  let best: { plan: Plan; pieces: Piece[]; score: number; spot: Spot | null } | null = null
   /** This attempt keeps its two halves alike. */
   let symmetric = true, links = 0
   /** While laying the base line, switches and spare curves are kept back for shortcuts. */
@@ -376,7 +398,7 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
         // Large outlines only fit square to the table.
         const start: Pose = { x: 0, y: 0, h: 22.5 * (tries % 2 ? int(16) : 4 * int(4)) }
         const plan: Plan = { root: null, strands: [{ steps, start, closed: true }], outlined: true }
-        if (fits(build(plan).items, w, h)) return plan
+        if (fitsIn(build(plan).items)) return plan
       }
     }
     const kinds: Plan['root'][] = [null]
@@ -616,14 +638,14 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
       const built = build(two), from = built.ends.get(id)!, goal = built.goals.get(id)!
       const others = new Map(built.ends)
       others.delete(id)
-      if (!linked({ ...built, ends: others }) || !fits(built.items, w, h)) continue
+      if (!linked({ ...built, ends: others }) || !fitsIn(built.items)) continue
       if (dubins(from, { ...goal, h: goal.h + 180 }) > 260) continue
       const tail = findShortcut(built, from, goal, minus(have, used(two)), Math.min(until, performance.now() + ms / 140))
       // A shortcut of two or three pieces is just a kink beside the main line.
       if (!tail || tail.length < 4) continue
       const fill = (steps: Step[]): Step[] => steps.map(s => (s.t !== 'P' ? s : s.out === id ? { ...s, tail } : { ...s, tail: fill(s.tail) }))
       const done: Plan = { ...two, strands: two.strands.map(x => ({ ...x, steps: fill(x.steps) })) }, final = build(done)
-      if (linked(final) && fits(final.items, w, h)) found = !found || tail.length > found.length ? { plan: done, length: tail.length } : found
+      if (linked(final) && fitsIn(final.items)) found = !found || tail.length > found.length ? { plan: done, length: tail.length } : found
     }
     if (found) links++
     return (found as { plan: Plan } | null)?.plan ?? null
@@ -661,11 +683,11 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
 
   const improve = (plan: Plan, until: number, partial = Infinity): Plan => {
     let built = build(plan)
-    if (!linked(built) || !fits(built.items, w, h)) return plan
+    if (!linked(built) || !fitsIn(built.items)) return plan
     let count = used(plan), score = rate(plan, count), since = 0, top = score, topPlan = plan
     const keep = () => {
       if (score > top) { top = score; topPlan = plan; since = 0 }
-      if (!best || score > best.score) best = { plan, pieces: piecesOf(built.items), score }
+      if (!best || score > best.score) best = { plan, pieces: piecesOf(built.items), score, spot }
     }
     keep()
     while (performance.now() < until && total(count) < partial) {
@@ -674,7 +696,7 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
       if (since > 2500) { plan = topPlan; built = build(plan); count = used(plan); score = top; since = 0; continue }
       if (!laying && rnd() < 0.004) {
         const joined = joinDeadEnds(plan, Math.min(until, performance.now() + ms / 200)), b = joined && build(joined)
-        if (joined && b && (style === 'pretty' || total(used(joined)) >= total(count) - 3) && linked(b) && fits(b.items, w, h)) {
+        if (joined && b && (style === 'pretty' || total(used(joined)) >= total(count) - 3) && linked(b) && fitsIn(b.items)) {
           plan = joined; built = b; count = used(joined); score = rate(joined, count)
           keep()
         }
@@ -700,7 +722,7 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
       // 'most' roams freely within a few pieces of the best; 'pretty' is choosier about each step.
       if (style === 'most' ? q < top - 45 : q < top - 14 || (q < score && rnd() > Math.exp((q - score) / 3))) continue
       const b = build(candidate)
-      if (!linked(b) || !fits(b.items, w, h)) continue
+      if (!linked(b) || !fitsIn(b.items)) continue
       plan = candidate; built = b; count = cost; score = q
       keep()
     }
@@ -742,11 +764,12 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
     }
   }
   const pairs = Number.isFinite(perTurn) ? Math.floor(have.flex / (2 * perTurn)) * 2 : 0
-  const found = best as { plan: Plan; pieces: Piece[] } | null
+  const found = best as { plan: Plan; pieces: Piece[]; spot: Spot | null } | null
   const info = { traits: closed && best ? traitsOf((best as { plan: Plan }).plan, used((best as { plan: Plan }).plan), everything) : null, score: best ? (best as { score: number }).score : 0, themed: !!best && !!(best as { plan: Plan }).plan.outlined, closed, reason: closed ? null : possible ? 'table' as const : 'curves' as const, short: Math.max(0, 16 - 2 * Math.floor(have.curve / 2) - pairs) }
   if (!found) return { pieces: [], used: emptyCounts(), ...info }
 
   let pieces = found.pieces.map(p => ({ ...p, id: crypto.randomUUID().slice(0, 8) }))
+  if (found.spot) return { pieces: transform(pieces, { x: 0, y: 0 }, { x: found.spot.dx, y: found.spot.dy }, 90 * found.spot.k), used: used(found.plan), ...info }
   const b = layoutBounds(pieces)!
   if (b.x1 - b.x0 > w + 0.01 || b.y1 - b.y0 > h + 0.01) pieces = transform(pieces, { x: 0, y: 0 }, { x: 0, y: 0 }, 90)
   return { pieces: centreOn(pieces, table), used: used(found.plan), ...info }

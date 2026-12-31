@@ -4,16 +4,19 @@ import { MAX_RATINGS, TRAITS, type Rating, type Traits } from './taste'
 import { THEMES, type Style, type Theme } from './themes'
 import type { Piece } from './geometry'
 import { newId, template, type Table } from './layout'
+import type { Wall } from './room'
 
 /** Kept with an unedited generated circuit, so that it can be rated. */
 export interface Generated { id: string; theme: Theme; traits: Traits }
-export interface Doc { id: string; name: string; pieces: Piece[]; table: Table; generated?: Generated }
+export interface Doc { id: string; name: string; pieces: Piece[]; table: Table; /** Walls of the room; used instead of the table when `inRoom`. */ room: Wall[]; inRoom: boolean; generated?: Generated }
+/** Magnets while drawing walls: angle step in degrees and length step in cm (0 is free), and corners and middles of walls. */
+export interface RoomSettings { angle: number; grid: number; objects: boolean }
 /** Outline for generated circuits; 'any' draws one each time. */
 export const SHAPES = ['any', ...THEMES] as const
 export type Shape = (typeof SHAPES)[number]
 export const MODES = ['stock', 'budget', 'consume'] as const
 export type Mode = (typeof MODES)[number]
-export interface Settings { tolerance: number; flexLimit: number; mode: Mode; deduct: boolean; autoFlex: boolean; style: Style; shape: Shape; useTaste: boolean; /** Show runs of equal pieces with their count. */ sections: boolean; /** Number of pieces on each run. */ counts: boolean }
+export interface Settings { tolerance: number; flexLimit: number; mode: Mode; deduct: boolean; autoFlex: boolean; style: Style; shape: Shape; useTaste: boolean; /** Show runs of equal pieces with their count. */ sections: boolean; /** Number of pieces on each run. */ counts: boolean; room: RoomSettings }
 export interface Saved { docs: Doc[]; current: string; inventory: Inventory; settings: Settings; lang: string | null; ratings: Rating[] }
 
 const KEY = 'brick-track-planner:v1'
@@ -24,7 +27,18 @@ const num = (v: unknown, fallback: number, min: number, max: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 
-export const newDoc = (name: string): Doc => ({ id: newId(), name, pieces: [], table: { ...DEFAULT_TABLE } })
+export const newDoc = (name: string): Doc => ({ id: newId(), name, pieces: [], table: { ...DEFAULT_TABLE }, room: [], inRoom: false })
+
+function parseRoom(raw: unknown): Wall[] {
+  if (!Array.isArray(raw)) return []
+  let left = 2000
+  return raw.slice(0, 500).flatMap(item => {
+    const w = rec(item), list = Array.isArray(w.points) ? w.points : []
+    const points = list.slice(0, left).map(rec).filter(p => [p.x, p.y].every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5)).map(p => ({ x: p.x as number, y: p.y as number }))
+    left -= points.length
+    return points.length > 1 ? [{ points, closed: w.closed === true && points.length > 2 }] : []
+  })
+}
 
 function parseGenerated(raw: unknown): Generated | undefined {
   const g = rec(raw), t = rec(g.traits), theme = THEMES.find(x => x === g.theme)
@@ -49,6 +63,7 @@ export function parseDoc(raw: unknown): Doc | null {
   return {
     id: newId(), name: typeof d.name === 'string' ? d.name.slice(0, 80) : '', pieces,
     table: { enabled: t.enabled !== false, w: num(t.w, 200, TABLE_MIN, TABLE_MAX), h: num(t.h, 160, TABLE_MIN, TABLE_MAX) },
+    room: parseRoom(d.room), inRoom: d.inRoom === true,
   }
 }
 
@@ -70,6 +85,7 @@ export function load(untitled: string): Saved {
     settings: {
       tolerance: num(s.tolerance, 1, 0.1, 2), flexLimit: num(s.flexLimit, 8, 0, 20),
       mode: MODES.find(m => m === s.mode) ?? 'stock', deduct: s.deduct !== false, autoFlex: s.autoFlex !== false, style: s.style === 'most' ? 'most' : 'pretty', shape: SHAPES.find(x => x === s.shape) ?? 'any', useTaste: s.useTaste !== false, sections: s.sections !== false, counts: s.counts !== false,
+      room: { angle: num(rec(s.room).angle, 45, 0, 90), grid: num(rec(s.room).grid, 5, 0, 100), objects: rec(s.room).objects !== false },
     },
     ratings: (Array.isArray(raw.ratings) ? raw.ratings : []).flatMap(x => {
       const g = parseGenerated(x), stars = rec(x).stars

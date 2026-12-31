@@ -16,6 +16,7 @@ npm run build    # versión estática en dist/
 - `src/core/close.ts`: botón «Cerrar circuito» (busca el camino más corto entre dos extremos).
 - `src/core/fast.ts`: geometría precalculada para las búsquedas.
 - `src/core/sections.ts`: tramos de piezas iguales y su recuento.
+- `src/core/room.ts` y `src/ui/roomEditor.tsx`: habitación dibujada con paredes, medidas exactas e imanes.
 - `src/core/generate.ts`: modo «Consumir», circuitos al azar.
 - `src/core/taste.ts`: aprende de las puntuaciones qué circuitos prefieres.
 - `src/core/budget.ts`: recuento y packs que comprar.

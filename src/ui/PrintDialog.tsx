@@ -3,13 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { CM_PER_STUD, PIECE_TYPES, type Counts } from '../core/catalog'
 import { total } from '../core/budget'
 import { layoutBounds } from '../core/geometry'
-import { tableStuds } from '../core/layout'
+import { placeBox, tableStuds } from '../core/layout'
 import { jpegToPdf } from '../core/pdf'
 import type { Doc } from '../core/storage'
 import type { Dict, Lang } from '../i18n'
 import type { Section } from '../core/sections'
 import { JointLines, PieceShape } from './PieceShape'
 import { SectionMarks } from './SectionMarks'
+import { RoomMeasures, RoomShape } from './RoomShape'
 import { download, fileName, rasterise } from './exportImage'
 
 const PAPERS = { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] } as const
@@ -24,8 +25,8 @@ function pageSize(o: Options, doc: Doc) {
   return wide ? { w: long, h: short } : { w: short, h: long }
 }
 function area(o: Options, doc: Doc) {
-  const b = layoutBounds(doc.pieces)!, s = tableStuds(doc.table)
-  return o.table && doc.table.enabled ? { x0: Math.min(b.x0, 0), y0: Math.min(b.y0, 0), x1: Math.max(b.x1, s.w), y1: Math.max(b.y1, s.h) } : b
+  const b = layoutBounds(doc.pieces)!, s = placeBox(doc.table), e = doc.table.room ? 28 : 0
+  return o.table && s ? { x0: Math.min(b.x0, s.x0 - e), y0: Math.min(b.y0, s.y0 - e), x1: Math.max(b.x1, s.x1 + e), y1: Math.max(b.y1, s.y1 + e) } : b
 }
 
 /** The printed page, drawn in millimetres. White background, to save ink. */
@@ -39,7 +40,7 @@ function Page({ doc, need, t, lang, sections, counts, o }: Source & { o: Options
   const dx = m + (boxW - (b.x1 - b.x0) * s) / 2 - b.x0 * s, dy = top + (boxH - (b.y1 - b.y0) * s) / 2 - b.y0 * s
   const facts = [
     `${t.size}: ${nf.format((size.x1 - size.x0) * CM_PER_STUD)} × ${nf.format((size.y1 - size.y0) * CM_PER_STUD)} cm`,
-    ...(o.table && doc.table.enabled ? [`${t.table}: ${doc.table.w} × ${doc.table.h} cm`] : []),
+    ...(o.table && doc.table.enabled && !doc.table.room ? [`${t.table}: ${doc.table.w} × ${doc.table.h} cm`] : []),
     `${t.partsList}: ${total(need)}`,
   ]
   // A bar of 10 or 50 cm shows the scale whatever the paper.
@@ -51,7 +52,8 @@ function Page({ doc, need, t, lang, sections, counts, o }: Source & { o: Options
       <text x={m} y={m + 5} fontSize={6.5} fontWeight="700">{name}</text>
       <text x={m} y={m + 11} fontSize={3.6} fill="#5b666f">{facts.join('   ·   ')}</text>
       <g transform={`translate(${dx} ${dy}) scale(${s})`}>
-        {o.table && doc.table.enabled && <rect width={table.w} height={table.h} fill="#f4f7f2" stroke="#8a6b48" strokeWidth={0.5 / s} />}
+        {o.table && doc.table.room && <><RoomShape walls={doc.table.room} floor="#f4f7f2" /><RoomMeasures walls={doc.table.room} size={Math.min(14, 3.4 / s)} format={v => nf.format(v)} /></>}
+        {o.table && doc.table.enabled && !doc.table.room && <rect width={table.w} height={table.h} fill="#f4f7f2" stroke="#8a6b48" strokeWidth={0.5 / s} />}
         {doc.pieces.map(p => <PieceShape key={p.id} piece={p} />)}
         <JointLines pieces={doc.pieces} />
         {o.sections && <SectionMarks labels={counts} sections={sections} size={Math.min(8, 4 / s)} />}
@@ -108,7 +110,7 @@ export function PrintDialog({ onClose, onError, ...src }: Source & { onClose: ()
           <option value="auto">{t.auto}</option><option value="landscape">{t.landscape}</option><option value="portrait">{t.portrait}</option></select></label>
         <label className="check"><input type="checkbox" checked={o.list} onChange={e => setO({ ...o, list: e.target.checked })} />{t.printList}</label>
         <label className="check"><input type="checkbox" checked={o.sections} onChange={e => setO({ ...o, sections: e.target.checked })} />{t.sections}</label>
-        {doc.table.enabled && <label className="check"><input type="checkbox" checked={o.table} onChange={e => setO({ ...o, table: e.target.checked })} />{t.printTable}</label>}
+        {doc.table.enabled && <label className="check"><input type="checkbox" checked={o.table} onChange={e => setO({ ...o, table: e.target.checked })} />{doc.table.room ? t.printRoom : t.printTable}</label>}
         <button type="button" className="btn primary" onClick={() => printPage(markup(), page.w, page.h)}>{t.print}</button>
         <button type="button" className="btn" disabled={busy} onClick={pdf}>{t.exportPdf}</button>
         <button className="btn">{t.close}</button>

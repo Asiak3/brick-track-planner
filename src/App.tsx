@@ -8,18 +8,22 @@ import type { GenerateResult } from './core/generate'
 import type { Jobs } from './core/jobs.worker'
 import { attach, centreLines, dist, layoutBounds, localPorts, transform, worldPorts, type Piece, type Pt } from './core/geometry'
 import {
-  centreOn, connect, findOutside, findOverlaps, flip, newId, place, remove, samePort, setBend, snap, tableStuds, template, validActive,
+  centreOn, connect, findOutside, findOverlaps, flip, newId, place, placeBox, remove, samePort, setBend, snap, tableStuds, template, validActive,
   TEMPLATES, type Edit, type PortRef, type Table,
 } from './core/layout'
 import { freeSpot } from './core/paste'
 import { findSections, type SectionKind } from './core/sections'
+import { outlineOf } from './core/room'
 import { MODES, SHAPES, load, newDoc, parseDoc, save, type Doc, type Generated, type Saved } from './core/storage'
 import { DICTS, LANGS, DEFAULT_LANG, fill, type Lang } from './i18n'
 import { Canvas, SNAP_RADIUS, fitView, zoomAt, type View } from './ui/Canvas'
 import { PieceShape } from './ui/PieceShape'
 import { PrintDialog } from './ui/PrintDialog'
 import { SECTION_COLOR, SectionMarks } from './ui/SectionMarks'
-import { SidePanel } from './ui/SidePanel'
+import { RoomPanel } from './ui/RoomPanel'
+import { useRoomEditor } from './ui/roomEditor'
+import { SidePanel, type Tab } from './ui/SidePanel'
+import { noteUse } from './visits'
 import { download, exportImage, fileName } from './ui/exportImage'
 
 /** An undo step also remembers whether the circuit was a generated one. */
@@ -63,6 +67,8 @@ export function App() {
   const svgRef = useRef<SVGSVGElement>(null), fileRef = useRef<HTMLInputElement>(null)
   const drag = useRef<{ tool: Tool; sx: number; sy: number; moved: boolean } | null>(null)
   const suppressClick = useRef(false)
+  const [tab, setTab] = useState<Tab>('count')
+  const typedRef = useRef<HTMLInputElement>(null)
   /** Copied pieces; kept when another layout is opened. */
   const [clip, setClip] = useState<Piece[]>([])
   const mouse = useRef<{ clientX: number; clientY: number } | null>(null)
@@ -74,7 +80,8 @@ export function App() {
   const t = DICTS[lang]
   const nf = useMemo(() => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }), [lang])
   const doc = data.docs.find(d => d.id === data.current)!
-  const { pieces, table } = doc
+  const { pieces } = doc
+  const table = useMemo<Table>(() => (doc.inRoom ? { ...doc.table, enabled: !!outlineOf(doc.room), room: doc.room } : doc.table), [doc.inRoom, doc.room, doc.table])
   const { tolerance, flexLimit, mode, autoFlex } = data.settings
 
   const conn = useMemo(() => connect(pieces, tolerance), [pieces, tolerance])
@@ -131,7 +138,16 @@ export function App() {
       : { past: [...history.past, now], future: history.future.slice(0, -1) })
     setDoc({ pieces: e.pieces, generated: e.generated }); setActive(e.active); setSelection([])
   }
+  const editing = tab === 'room' && doc.inRoom
+  const format = useCallback((n: number) => nf.format(n), [nf])
+  const ed = useRoomEditor({
+    walls: doc.room, onChange: room => { stopJob(); if (!outlineOf(doc.room) && outlineOf(room)) noteUse('room-created'); setDoc({ room }) }, scale: view.s, format, t, input: () => typedRef.current,
+    settings: data.settings.room, setSettings: room => setData(d => ({ ...d, settings: { ...d.settings, room } })),
+  })
   const fit = (ps = pieces, tb = table) => { if (svgRef.current) setView(fitView(svgRef.current, ps, tb)) }
+
+  const fitRef = useRef(fit)
+  fitRef.current = fit
 
   // ---- Editing ----
   const viewCentre = (): Pt => {
@@ -157,6 +173,7 @@ export function App() {
   const closeCircuit = (all: boolean) => {
     if (busy) return
     if (ends.length < 2) return say(t.closeNone)
+    noteUse('close-circuit')
     const stock = missing(have, need), options = { limit: flexLimit, tolerance, table, stock }
     if (all && ends.length > 2) {
       const n = searches()
@@ -173,6 +190,7 @@ export function App() {
       say([r.added ? fill(t.closeDone, { n: r.added }) : t.closeBent, !r.withinStock && mode !== 'budget' && t.closeStock, !r.withinTable && t.closeTable].filter(Boolean).join(' '))
     })
   }
+  const openPrint = () => { noteUse('print'); setPrinting(true) }
   const closing = busy === 'close' || busy === 'closeAll'
   const stars = data.ratings.find(x => x.id === doc.generated?.id)?.stars ?? 0
   /** Rate the circuit on the table; giving the same rating again takes it back. */
@@ -187,6 +205,7 @@ export function App() {
   const generateCircuit = () => {
     if (busy) return
     if (!total(have)) return say(t.nothing)
+    noteUse('generate')
     const seeds = [...crypto.getRandomValues(new Uint32Array(searches()))] // the best one wins
     // Drawn once per press, so that the searches compete within one kind of shape and results vary.
     const { shape, useTaste, style } = data.settings, liked = useTaste ? taste : null
@@ -201,7 +220,9 @@ export function App() {
   }
   const addTool = (tool: Tool) => {
     const size = tableStuds(table)
-    const start = table.enabled ? { x: size.w / 2 - 8, y: size.h / 2 + 40 > size.h - 6 ? size.h / 2 : size.h / 2 + 40 } : viewCentre()
+    // In a room, the first piece goes wherever a straight fits near the middle.
+    const spot = table.room && placeBox(table) ? centreOn([{ id: '', type: 'straight', x: 0, y: 0, a: 0 }], table)[0] : null
+    const start = spot ? { x: spot.x, y: spot.y } : table.enabled && !table.room ? { x: size.w / 2 - 8, y: size.h / 2 + 40 > size.h - 6 ? size.h / 2 : size.h / 2 + 40 } : viewCentre()
     const r = place({ pieces, active: act }, tool, tolerance, start)
     if (!r) return say(t.noEnd)
     const bent = r.closedGap === null && bendShut(r)
@@ -262,11 +283,16 @@ export function App() {
     if (el.closest?.('input:not([type=checkbox]):not([type=range]), select, textarea') || e.altKey) return
     // e.key, not e.code: German keyboards swap Y and Z.
     const k = e.key.toLowerCase()
+    if (editing) {
+      if (ed.key(e)) return e.preventDefault()
+      // What is typed while drawing goes into the measure box; track shortcuts rest.
+      if (ed.drafting || !(k === '0' || (k === 'p' && (e.ctrlKey || e.metaKey)))) return
+    }
     const done = () => e.preventDefault()
     if (e.ctrlKey || e.metaKey) {
       if (k === 'z') { done(); travel(!e.shiftKey) }
       else if (k === 'y') { done(); travel(false) }
-      else if (k === 'p') { done(); if (pieces.length) setPrinting(true) }
+      else if (k === 'p') { done(); if (pieces.length) openPrint() }
       else if (k === 'a') { done(); selectAll() }
       else if (k === 'c' && selection.length) { done(); copy() }
       else if (k === 'v' && clip.length) { done(); if (!e.repeat) paste(true) }
@@ -298,7 +324,9 @@ export function App() {
   useEffect(() => { document.documentElement.lang = lang }, [lang])
   // Only when another layout is opened, not on every edit.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { fit() }, [data.current])
+  useEffect(() => { fit(); ed.reset() }, [data.current])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { fit(); ed.rest() }, [editing, doc.inRoom])
   useEffect(() => {
     if (!toast) return
     const id = setTimeout(() => setToast(null), 4000)
@@ -406,9 +434,9 @@ export function App() {
         </div>
         <div className="group end">
           <button className="btn" onClick={() => fileRef.current!.click()}>{t.import}</button>
-          <button className="btn" onClick={() => download(new Blob([JSON.stringify({ name: doc.name, table, pieces }, null, 1)], { type: 'application/json' }), fileName(doc.name) + '.json')}>{t.export}</button>
-          <button className="btn" disabled={!pieces.length} onClick={() => exportImage(doc, need, t, data.settings.sections ? sections : null, data.settings.counts).catch(() => say(t.imageError))}>{t.image}</button>
-          <button className="btn" disabled={!pieces.length} onClick={() => setPrinting(true)}>{t.print}</button>
+          <button className="btn" onClick={() => download(new Blob([JSON.stringify({ name: doc.name, table: doc.table, room: doc.room, inRoom: doc.inRoom, pieces }, null, 1)], { type: 'application/json' }), fileName(doc.name) + '.json')}>{t.export}</button>
+          <button className="btn" disabled={!pieces.length} onClick={() => exportImage({ ...doc, table }, need, t, data.settings.sections ? sections : null, data.settings.counts, format).catch(() => say(t.imageError))}>{t.image}</button>
+          <button className="btn" disabled={!pieces.length} onClick={openPrint}>{t.print}</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { void importFile(e.target.files?.[0]); e.target.value = '' }} />
           <select aria-label={t.language} value={lang} onChange={e => { const v = e.target.value; setData(d => ({ ...d, lang: v })); e.target.blur() }}>
             <option value="en">English</option><option value="es">Español</option><option value="de">Deutsch</option>
@@ -416,7 +444,7 @@ export function App() {
         </div>
       </header>
 
-      <nav className="palette" aria-label={t.tools}>
+      <nav className="palette" aria-label={t.tools} inert={editing}>
         <div className="mode" role="group">
           {MODES.map(m => <button key={m} aria-pressed={mode === m}
             onClick={() => setData(d => ({ ...d, settings: { ...d.settings, mode: m } }))}>{m === 'stock' ? t.stockMode : m === 'budget' ? t.budgetMode : t.consumeMode}</button>)}
@@ -480,9 +508,19 @@ export function App() {
         <Canvas svgRef={svgRef} view={view} setView={setView} pieces={pieces} table={table} conn={conn} active={act} selection={selection}
           overlaps={overlaps} outside={outside} tolerance={tolerance} ghost={ghost} sections={data.settings.sections ? sections : null} counts={data.settings.counts} t={t}
           onSelect={setSelection} onActive={a => { setActive(a); setSelection([]) }}
-          onMove={movePieces} onTable={resizeTable} />
-        {!pieces.length && !ghost && <div className="empty"><b>{t.emptyTitle}</b><span>{t.emptyText}</span></div>}
-        <div className="bar top">
+          onMove={movePieces} onTable={resizeTable} editor={editing ? ed : null} format={format} />
+        {!pieces.length && !ghost && !editing && <div className="empty"><b>{t.emptyTitle}</b><span>{t.emptyText}</span></div>}
+        {editing && <form className="bar command" onSubmit={e => { e.preventDefault(); ed.enter(); typedRef.current?.blur() }}>
+          <span>{ed.prompt}</span>
+          {ed.drafting && <>
+            <input ref={typedRef} aria-label={t.measure} placeholder={ed.tool === 'rect' ? '400x300' : '350<90'} value={ed.typed} onChange={e => ed.setTyped(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') { if (ed.typed) ed.setTyped(''); else ed.cancel(); e.currentTarget.blur() } }} />
+            {ed.canClose && <button type="button" className="btn primary" onClick={() => ed.finish(true)}>{t.closeLine} <kbd>C</kbd></button>}
+            {ed.tool === 'line' && <button type="button" className="btn" onClick={() => ed.finish()}>{t.finishLine} <kbd>↵</kbd></button>}
+            <button type="button" className="btn" onClick={ed.cancel}>{t.cancel}</button>
+          </>}
+        </form>}
+        {!editing && <div className="bar top">
           <button className="btn" disabled={!history.past.length} onClick={() => travel(true)}>{t.undo}</button>
           <button className="btn" disabled={!history.future.length} onClick={() => travel(false)}>{t.redo}</button>
           <button className="btn" disabled={!pieces.length} onClick={selectAll}>{t.selectAll}</button>
@@ -496,7 +534,7 @@ export function App() {
           </>}
           {selection.length > 0 && <><span>{selection.length} {t.selected}</span><button className="btn" title="Ctrl+C" onClick={copy}>{t.copyPieces}</button><button className="btn" onClick={deleteSelection}>{t.del}</button></>}
           {clip.length > 0 && <button className="btn" title="Ctrl+V" onClick={() => paste(false)}>{t.paste}</button>}
-        </div>
+        </div>}
         <div className="bar zoom">
           <button className="btn" aria-label={t.zoomIn} onClick={() => zoom(1.3)}>+</button>
           <button className="btn" aria-label={t.zoomOut} onClick={() => zoom(1 / 1.3)}>−</button>
@@ -522,24 +560,27 @@ export function App() {
             <div><dt><kbd>Ctrl P</kbd></dt><dd>{t.print}</dd></div>
             <div><dt><kbd>0</kbd></dt><dd>{t.fit}</dd></div>
           </dl>
-          <p>{t.kPan}</p><p>{t.kDouble}</p>
+          <p>{t.kPan}</p><p>{t.kDouble}</p><p>{t.kRoom}</p>
         </div>}
         <div aria-live="polite">{toast && <div className="toast" key={toast.n}>{toast.text}</div>}</div>
-        {pieces.length > 0 && <div className="bar status">
+        {pieces.length > 0 && !editing && <div className="bar status">
           <span className={conn.open.length ? '' : 'good'}>{conn.open.length ? `${t.openEnds}: ${conn.open.length}` : t.closed}</span>
           {overlaps.size > 0 && <span className="bad">{t.overlaps}: {overlaps.size}</span>}
-          {outside.size > 0 && <span className="bad">{t.outside}: {outside.size}</span>}
+          {outside.size > 0 && <span className="bad">{doc.inRoom ? t.outsideRoom : t.outside}: {outside.size}</span>}
           {b && <span>{t.size}: {nf.format((b.x1 - b.x0) * CM_PER_STUD)} × {nf.format((b.y1 - b.y0) * CM_PER_STUD)} cm</span>}
           <span>{t.track}: {nf.format(metres)} m</span>
         </div>}
       </main>
 
-      <SidePanel t={t} need={need} have={have} miss={miss} inventory={data.inventory} settings={data.settings} table={table}
+      <SidePanel t={t} need={need} have={have} miss={miss} inventory={data.inventory} settings={data.settings} table={doc.table} tab={tab} setTab={setTab}
+        inRoom={doc.inRoom} setInRoom={on => { if (on !== doc.inRoom) { stopJob(); setDoc({ inRoom: on }) } }}
+        room={<RoomPanel ed={ed} walls={doc.room} settings={data.settings.room} setSettings={room => setData(d => ({ ...d, settings: { ...d.settings, room } }))} format={format} t={t}
+          onFit={() => setTimeout(() => fitRef.current())} onCentre={() => { const ps = centreOn(pieces, table); if (ps.length) commit({ pieces: ps, active: act, generated: doc.generated }) }} />}
         setInventory={inventory => setData(d => ({ ...d, inventory }))} setSettings={settings => setData(d => ({ ...d, settings }))}
         ratings={data.ratings.length} onForget={() => { if (confirm(t.confirmForget)) setData(d => ({ ...d, ratings: [] })) }}
         setTable={tb => setDoc({ table: tb })}
         onCentre={() => { const ps = centreOn(pieces, table); if (ps.length) commit({ pieces: ps, active: act, generated: doc.generated }); fit(ps) }} />
-      {printing && <PrintDialog sections={sections} counts={data.settings.counts} doc={doc} need={need} t={t} lang={lang} onClose={() => setPrinting(false)} onError={() => say(t.imageError)} />}
+      {printing && <PrintDialog sections={sections} counts={data.settings.counts} doc={{ ...doc, table }} need={need} t={t} lang={lang} onClose={() => setPrinting(false)} onError={() => say(t.imageError)} />}
     </div>
   )
 }

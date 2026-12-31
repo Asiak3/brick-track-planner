@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PIECE_TYPES, SETS, type Counts } from '../core/catalog'
 import { suggestPacks, total, type Inventory } from '../core/budget'
 import type { Table } from '../core/layout'
@@ -32,13 +32,15 @@ interface Props {
   ratings: number; onForget: () => void
   settings: Settings; setSettings: (s: Settings) => void
   table: Table; setTable: (t: Table) => void; onCentre: () => void
+  tab: Tab; setTab: (t: Tab) => void
+  inRoom: boolean; setInRoom: (on: boolean) => void; /** Tools for the walls. */ room: ReactNode
 }
-type Tab = 'count' | 'inventory' | 'settings'
+export type Tab = 'count' | 'inventory' | 'room' | 'settings'
 
 export function SidePanel(p: Props) {
-  const { t, settings, inventory } = p
-  const [tab, setTab] = useState<Tab>('count')
-  const tabs: [Tab, string][] = [['count', t.tabCount], ['inventory', t.tabInventory], ['settings', t.tabSettings]]
+  const { t, settings, inventory, tab, setTab } = p
+  const place = p.inRoom ? 'room' : p.table.enabled ? 'table' : 'none'
+  const tabs: [Tab, string][] = [['count', t.tabCount], ['inventory', t.tabInventory], ['room', t.tabRoom], ['settings', t.tabSettings]]
   return (
     <aside className="side">
       <div className="tabs" role="tablist">
@@ -61,10 +63,14 @@ export function SidePanel(p: Props) {
               <Num label={t.pieces[k]} max={9999} value={inventory.loose[k]} onChange={n => p.setInventory({ ...inventory, loose: { ...inventory.loose, [k]: n } })} /></li>)}
           </ul>
         </>}
-        {tab === 'settings' && <>
-          <h2>{t.table}</h2>
-          <label className="check"><input type="checkbox" checked={p.table.enabled} onChange={e => p.setTable({ ...p.table, enabled: e.target.checked })} />{t.limitTable}</label>
-          {p.table.enabled && <>
+        {tab === 'room' && <>
+          <div className="mode place" role="group" aria-label={t.placeLabel}>
+            {([['table', t.table], ['room', t.room], ['none', t.placeNone]] as const).map(([id, label]) => <button key={id} aria-pressed={place === id}
+              onClick={() => { p.setInRoom(id === 'room'); if (id !== 'room') p.setTable({ ...p.table, enabled: id === 'table' }) }}>{label}</button>)}
+          </div>
+          {place === 'none' && <p className="hint">{t.placeNoneHint}</p>}
+          {place === 'room' && p.room}
+          {place === 'table' && <>
             <ul className="rows">
               <li><div>{t.width}</div><Num unit="cm" label={t.width} min={TABLE_MIN} max={TABLE_MAX} value={p.table.w} onChange={w => p.setTable({ ...p.table, w })} /></li>
               <li><div>{t.depth}</div><Num unit="cm" label={t.depth} min={TABLE_MIN} max={TABLE_MAX} value={p.table.h} onChange={h => p.setTable({ ...p.table, h })} /></li>
@@ -72,6 +78,8 @@ export function SidePanel(p: Props) {
             <p className="hint">{t.tableHint}</p>
             <button className="btn" onClick={p.onCentre}>{t.centre}</button>
           </>}
+        </>}
+        {tab === 'settings' && <>
           <h2>{t.tolerance}</h2>
           <label className="slider"><input type="range" aria-label={t.tolerance} min={0.1} max={2} step={0.1} value={settings.tolerance} onChange={e => p.setSettings({ ...settings, tolerance: +e.target.value })} />
             <output>{(settings.tolerance * 8).toFixed(1)} mm</output></label>
@@ -90,7 +98,7 @@ export function SidePanel(p: Props) {
           <button className="btn" disabled={!p.ratings} onClick={p.onForget}>{t.forget}</button>
         </>}
       </div>
-      <p className="legal">{t.legal}<br /><b>Made by AC for NC</b></p>
+      <p className="legal">{t.legal} {t.visits} (<a href="https://www.goatcounter.com/help/privacy" target="_blank" rel="noreferrer">GoatCounter</a>).<br /><b>Made by AC for NC</b></p>
     </aside>
   )
 }

@@ -1,24 +1,28 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE, type RefObject } from 'react'
-import { layoutBounds, quadsOverlap, worldPorts, type Piece, type Pt, type Quad } from '../core/geometry'
-import { connectedIds, samePort, shapeOf, snap, tableStuds, type Connections, type PortRef, type Table } from '../core/layout'
+import { boundsOf, layoutBounds, quadsOverlap, worldPorts, type Piece, type Pt, type Quad } from '../core/geometry'
+import { connectedIds, placeBox, samePort, shapeOf, snap, tableStuds, type Connections, type PortRef, type Table } from '../core/layout'
 import { TABLE_MAX, TABLE_MIN } from '../core/storage'
 import type { Dict } from '../i18n'
 import type { Section } from '../core/sections'
 import { JointLines, PieceShape } from './PieceShape'
 import { SectionMarks } from './SectionMarks'
+import { RoomMeasures, RoomShape } from './RoomShape'
+import type { RoomEditor } from './roomEditor'
 
 export interface View { x: number; y: number; s: number } // screen = world * s + (x, y)
 export const SNAP_RADIUS = 6
+const MIN_ZOOM = 0.12
 
 export function fitView(el: Element, pieces: Piece[], table: Table): View {
-  const r = el.getBoundingClientRect(), size = tableStuds(table)
-  const b = layoutBounds(pieces) ?? { x0: 0, y0: 0, x1: size.w, y1: size.h }
-  if (table.enabled) { b.x0 = Math.min(b.x0, 0); b.y0 = Math.min(b.y0, 0); b.x1 = Math.max(b.x1, size.w); b.y1 = Math.max(b.y1, size.h) }
-  const s = Math.min(12, Math.max(0.3, Math.min((r.width - 60) / (b.x1 - b.x0), (r.height - 130) / (b.y1 - b.y0))))
+  const r = el.getBoundingClientRect(), size = tableStuds(table), box = placeBox(table), track = layoutBounds(pieces), walls = boundsOf(table.room?.flatMap(w => w.points) ?? [])
+  const all = [box, track, walls].flatMap(b => (b ? [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }] : []))
+  // An empty room starts with a view of about 6 by 4.5 metres.
+  const b = boundsOf(all) ?? (table.room ? { x0: -375, y0: -280, x1: 375, y1: 280 } : { x0: 0, y0: 0, x1: size.w, y1: size.h })
+  const s = Math.min(12, Math.max(MIN_ZOOM, Math.min((r.width - 60) / (b.x1 - b.x0), (r.height - 130) / (b.y1 - b.y0))))
   return { s, x: r.width / 2 - ((b.x0 + b.x1) / 2) * s, y: r.height / 2 - ((b.y0 + b.y1) / 2) * s }
 }
 export const zoomAt = (v: View, p: Pt, k: number): View => {
-  const s = Math.min(24, Math.max(0.3, v.s * k)), q = s / v.s
+  const s = Math.min(24, Math.max(MIN_ZOOM, v.s * k)), q = s / v.s
   return { s, x: p.x - (p.x - v.x) * q, y: p.y - (p.y - v.y) * q }
 }
 
@@ -38,6 +42,8 @@ interface Props {
   pieces: Piece[]; table: Table; conn: Connections; active: PortRef | null; selection: string[]
   overlaps: Set<string>; outside: Set<string>; tolerance: number
   ghost: { piece: Piece; at: Pt | null } | null; sections: Section[] | null; counts: boolean
+  /** Set while the room is being drawn: the left button then works on walls, not on track. */
+  editor: RoomEditor | null; format: (n: number) => string
   onSelect: (ids: string[]) => void; onActive: (p: PortRef) => void
   onMove: (pieces: Piece[]) => void; /** The table grew by `shift` studs on the left and at the top. */
   onTable: (t: Table, shift: Pt) => void
@@ -52,6 +58,8 @@ export function Canvas(p: Props) {
   const setG = (next: Gesture | null, pointer = live.current?.pointer ?? -1) => { live.current = next && { g: next, pointer }; draw(next) }
   const pinch = useRef(new Map<number, Pt>())
   const lastDown = useRef({ id: '', time: 0 })
+  /** Pointer that is working on the room. */
+  const drawing = useRef<number | null>(null)
   const local = (e: { clientX: number; clientY: number }): Pt => {
     const r = svgRef.current!.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top }
@@ -79,7 +87,11 @@ export function Canvas(p: Props) {
     try { svgRef.current!.setPointerCapture(e.pointerId) } catch { /* The window listeners below still follow the pointer. */ }
     pinch.current.set(e.pointerId, local(e))
     if (typeof target !== 'object' || 'edge' in target) lastDown.current.id = ''
-    if (pinch.current.size > 1) return setG(null)
+    if (pinch.current.size > 1) { drawing.current = null; p.editor?.drop(); return setG(null) }
+    if (p.editor && e.button === 0) {
+      drawing.current = e.pointerId
+      return p.editor.down(world(e), e)
+    }
     // Right or middle button moves the view, also from on top of a piece. Touch has no such button.
     if (e.button === 2 || e.button === 1 || (target === 'bg' && e.pointerType === 'touch'))
       return setG({ kind: 'pan', sx: e.clientX, sy: e.clientY, v: view, moved: false }, e.pointerId)
@@ -111,6 +123,7 @@ export function Canvas(p: Props) {
       }
       touch.set(e.pointerId, local(e))
     }
+    if (p.editor && !live.current && (drawing.current === e.pointerId || (e.target instanceof Node && svgRef.current!.contains(e.target)))) return p.editor.move(world(e), e)
     if (!live.current || live.current.pointer !== e.pointerId) return
     // No button is down any more: the release never reached us, so end the gesture where it was.
     if (e.pointerType === 'mouse' && e.buttons === 0) return finish(live.current.g, e)
@@ -161,6 +174,7 @@ export function Canvas(p: Props) {
   /** Ends the gesture and applies what it did. */
   const finish = (g: Gesture, e: PointerEvent) => {
     setG(null)
+    if (p.editor) { if (g.kind === 'pan' && !g.moved && e.button === 2) p.editor.right(); return }
     // A plain click or tap on the background clears the selection; a right click does not.
     if ((g.kind === 'pan' && !g.moved && e.pointerType === 'touch') || (g.kind === 'box' && !g.moved && !e.shiftKey)) p.onSelect([])
     const ids = inBox(g)
@@ -176,10 +190,12 @@ export function Canvas(p: Props) {
   }
   const up = (e: PointerEvent) => {
     pinch.current.delete(e.pointerId)
+    if (drawing.current === e.pointerId) { drawing.current = null; return p.editor?.up(world(e), e) }
     if (live.current?.pointer === e.pointerId) finish(step(live.current.g, e), e)
   }
   const cancel = (e: PointerEvent) => {
     pinch.current.delete(e.pointerId)
+    if (drawing.current === e.pointerId) { drawing.current = null; return p.editor?.drop() }
     if (live.current?.pointer !== e.pointerId) return
     const { g } = live.current
     if (g.kind === 'box' && g.moved) finish(g, e)
@@ -207,9 +223,10 @@ export function Canvas(p: Props) {
   const sel = new Set(boxed ?? selection)
   const shown = moving ? pieces.map(q => moving.ghost.find(m => m.id === q.id) ?? q) : pieces
   const u = 1 / view.s // one screen pixel in studs
+  const { editor } = p, { room } = table, walls = editor?.shown ?? room
 
   return (
-    <svg ref={svgRef} className={`canvas ${g?.kind === 'pan' ? 'panning' : ''}`} aria-label={t.layout} onContextMenu={e => e.preventDefault()}
+    <svg ref={svgRef} className={`canvas ${g?.kind === 'pan' ? 'panning' : editor ? (editor.tool === 'edit' ? 'editing' : 'drawing') : ''}`} aria-label={t.layout} onContextMenu={e => e.preventDefault()}
       onPointerDown={e => down(e, 'bg')}>
       <defs>
         <pattern id="studs" width={16} height={16} patternUnits="userSpaceOnUse">
@@ -217,9 +234,14 @@ export function Canvas(p: Props) {
           {view.s > 3.5 && Array.from({ length: 16 }, (_, i) =>
             <circle key={i} cx={2 + (i % 4) * 4} cy={2 + Math.floor(i / 4) * 4} r={0.6} fill="#2d4a34" fillOpacity={0.12} />)}
         </pattern>
+        {/* Half a metre and a metre. */}
+        <pattern id="metre" width={125} height={125} patternUnits="userSpaceOnUse">
+          <path d="M62.5 0V125M0 62.5H125" stroke="#8fa0ad" strokeOpacity={0.3} strokeWidth={u} /><path d="M125 0H0V125" fill="none" stroke="#8fa0ad" strokeOpacity={0.7} strokeWidth={1.2 * u} />
+        </pattern>
       </defs>
       <g transform={`translate(${view.x} ${view.y}) scale(${view.s})`}>
-        {table.enabled
+        {editor && <><rect x={-10000} y={-10000} width={20000} height={20000} fill="#eef1f3" /><rect x={-10000} y={-10000} width={20000} height={20000} fill="url(#metre)" /></>}
+        {editor || (room && placeBox(table)) ? null : table.enabled && !room
           ? <g transform={`translate(${origin.x} ${origin.y})`}>
             <rect x={-1.5} y={-1.5} width={size.w + 3} height={size.h + 3} rx={2} fill="#8a6b48" />
             <rect width={size.w} height={size.h} fill="#c5dabd" /><rect width={size.w} height={size.h} fill="url(#studs)" />
@@ -228,6 +250,9 @@ export function Canvas(p: Props) {
             <rect x={-4000} y={-4000} width={8000} height={8000} fill="#c5dabd" />
             <rect x={-4000} y={-4000} width={8000} height={8000} fill="url(#studs)" />
           </>}
+        {walls && <RoomShape walls={walls} pattern="url(#studs)" />}
+        {!editor && room && <RoomMeasures walls={room} size={Math.min(16, 11 * u)} format={p.format} />}
+        <g opacity={editor ? 0.35 : 1} pointerEvents={editor ? 'none' : undefined}>
         {shown.map(q => (
           <g key={q.id} className="piece" data-piece={q.type} opacity={moving?.ids.includes(q.id) ? 0.75 : 1}
             onPointerDown={e => down(e, q)}>
@@ -235,24 +260,26 @@ export function Canvas(p: Props) {
           </g>
         ))}
         <JointLines pieces={shown} />
-        {!moving && p.sections && <SectionMarks labels={p.counts} sections={p.sections} size={Math.min(9, 17 * u)} />}
+        </g>
+        {!moving && !editor && p.sections && <SectionMarks labels={p.counts} sections={p.sections} size={Math.min(9, 17 * u)} />}
         {p.ghost && <g opacity={0.65} pointerEvents="none"><PieceShape piece={p.ghost.piece} tint="#1769e0" /></g>}
-        {!moving && conn.joints.filter(j => j.gap > 0.25).map((j, i) =>
+        {!moving && !editor && conn.joints.filter(j => j.gap > 0.25).map((j, i) =>
           <circle key={i} cx={j.at.x} cy={j.at.y} r={Math.max(2, 6 * u)} fill="none" stroke="#e07b00" strokeWidth={2 * u} pointerEvents="none" />)}
-        {!moving && conn.open.map(o => {
+        {!moving && !editor && conn.open.map(o => {
           const on = samePort(o, active)
           return on ? null : <circle key={`${o.id}:${o.port}`} className="port" cx={o.pose.x} cy={o.pose.y} r={Math.max(1.3, 6 * u)}
             fill="#fff" stroke="#222b33" strokeWidth={2 * u}
             onPointerDown={e => { e.stopPropagation(); p.onActive({ id: o.id, port: o.port }) }} />
         })}
-        {!moving && activePose && <g className="active-port" pointerEvents="none"
+        {!moving && !editor && activePose && <g className="active-port" pointerEvents="none"
           transform={`translate(${activePose.x} ${activePose.y}) rotate(${activePose.h}) scale(${Math.max(1, 5.5 * u)})`}>
           <path d="M0.4 -2L4 0L0.4 2Z" fill="#f5c518" stroke="#222b33" strokeWidth={0.4} strokeLinejoin="round" />
         </g>}
         {at && <circle cx={at.x} cy={at.y} r={Math.max(3, 9 * u)} fill="none" stroke="#1769e0" strokeWidth={3 * u} pointerEvents="none" />}
         {g?.kind === 'box' && g.moved && <rect className="select-box" pointerEvents="none" x={Math.min(g.from.x, g.to.x)} y={Math.min(g.from.y, g.to.y)} width={Math.abs(g.to.x - g.from.x)} height={Math.abs(g.to.y - g.from.y)}
           fill="#1769e0" fillOpacity={0.12} stroke="#1769e0" strokeWidth={1.5 * u} strokeDasharray={`${6 * u} ${4 * u}`} />}
-        {table.enabled && <g transform={`translate(${origin.x} ${origin.y})`}>
+        {editor?.overlay}
+        {table.enabled && !room && <g transform={`translate(${origin.x} ${origin.y})`}>
           {EDGES.map(edge => {
             // Sides get a long grip, corners a square one; both sit on the frame, clear of the track.
             const across = edge.length === 2 ? 16 : edge === 'n' || edge === 's' ? 40 : 11, tall = edge.length === 2 ? 16 : edge === 'n' || edge === 's' ? 11 : 40

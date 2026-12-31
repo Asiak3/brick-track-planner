@@ -1,8 +1,9 @@
 import { TOOLS, type PieceType, type Tool, type ToolId } from './catalog'
 import {
-  attach, dist, exitFor, footprint, layoutBounds, localPorts, norm, quadsOverlap, toWorld, transform, worldPorts,
-  type Piece, type Pose, type Pt, type Quad,
+  attach, centreLines, dist, exitFor, footprint, layoutBounds, localPorts, norm, quadsOverlap, toWorld, transform, worldPorts,
+  type Box, type Piece, type Pose, type Pt, type Quad,
 } from './geometry'
+import { barriers, circlesOf, fieldOf, findSpot, onFloor, roomBox, type Wall } from './room'
 
 export interface PortRef { id: string; port: number }
 export interface Joint { a: PortRef; b: PortRef; gap: number; angle: number; at: Pt }
@@ -14,7 +15,8 @@ export interface Connections {
   mate: Map<string, PortRef>
 }
 export interface Edit { pieces: Piece[]; active: PortRef | null }
-export interface Table { enabled: boolean; w: number; h: number } // centimetres
+/** The place for the track. With `room`, its walls set the limits instead of `w` and `h` (centimetres). */
+export interface Table { enabled: boolean; w: number; h: number; room?: Wall[] }
 
 export const portKey = (r: PortRef) => `${r.id}:${r.port}`
 export const samePort = (a: PortRef | null, b: PortRef | null) => !!a && !!b && a.id === b.id && a.port === b.port
@@ -207,8 +209,25 @@ export function findOverlaps(pieces: Piece[], conn: Connections): Set<string> {
 
 export const tableStuds = (t: Table) => ({ w: t.w / 0.8, h: t.h / 0.8 })
 
+/** Extent of the table or room in studs; null when there is no limit. */
+export function placeBox(t: Table): Box | null {
+  if (t.room) return roomBox(t.room)
+  const { w, h } = tableStuds(t)
+  return t.enabled ? { x0: 0, y0: 0, x1: w, y1: h } : null
+}
+
 export function findOutside(pieces: Piece[], table: Table): Set<string> {
-  if (!table.enabled) return new Set()
+  if (!placeBox(table)) return new Set()
+  const { room } = table
+  if (room) {
+    const walls = barriers(room)
+    return new Set(pieces.filter(p => {
+      const line = centreLines(p)[0]
+      // Slightly smaller, so that track right against a wall is fine.
+      const quads = footprint(p).map(q => { const x = (q[0].x + q[2].x) / 2, y = (q[0].y + q[2].y) / 2; return q.map(v => ({ x: x + (v.x - x) * 0.99, y: y + (v.y - y) * 0.99 })) })
+      return !onFloor(toWorld(p, line[line.length >> 1]), room) || quads.some(q => walls.some(w => quadsOverlap(q, w)))
+    }).map(p => p.id))
+  }
   const { w, h } = tableStuds(table)
   const out = (p: Pt) => p.x < -0.01 || p.y < -0.01 || p.x > w + 0.01 || p.y > h + 0.01
   return new Set(pieces.filter(p => footprint(p).flat().some(out)).map(p => p.id))
@@ -217,7 +236,9 @@ export function findOutside(pieces: Piece[], table: Table): Set<string> {
 export function centreOn(pieces: Piece[], table: Table): Piece[] {
   const b = layoutBounds(pieces)
   if (!b) return pieces
-  const { w, h } = tableStuds(table)
+  const field = table.room && fieldOf(table.room), spot = field ? findSpot(pieces.flatMap(circlesOf), field, null) : null
+  if (spot) return transform(pieces, { x: 0, y: 0 }, { x: spot.dx, y: spot.dy }, 90 * spot.k)
+  const box = placeBox(table), size = tableStuds(table), w = box ? box.x0 + box.x1 : size.w, h = box ? box.y0 + box.y1 : size.h
   return transform(pieces, { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, { x: w / 2, y: h / 2 }, 0)
 }
 

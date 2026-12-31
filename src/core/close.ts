@@ -2,8 +2,9 @@
 import { CURVE_ANGLE, CURVE_RADIUS, emptyCounts, type Counts } from './catalog'
 import { bendBetween, closeWithFlex } from './flex'
 import { bodyOf, hit, laid, pieceOf, type Laid } from './fast'
-import { attach, dist, norm, worldPorts, type Piece, type Pose } from './geometry'
-import { connect, connectedIds, findOutside, findOverlaps, newId, portKey, samePort, shapeOf, shapesHit, tableStuds, type Connections, type Edit, type OpenPort, type PortRef, type Shape, type Table } from './layout'
+import { barriers } from './room'
+import { attach, boundsOf, dist, norm, worldPorts, type Piece, type Pose } from './geometry'
+import { connect, connectedIds, findOutside, findOverlaps, newId, portKey, samePort, shapeOf, shapesHit, placeBox, type Connections, type Edit, type OpenPort, type PortRef, type Shape, type Table } from './layout'
 
 export interface AutoCloseOptions { limit: number; tolerance: number; table: Table; stock: Counts; /** Join this end, not the nearest. */ target?: PortRef; /** Space to leave free. */ clear?: Shape[] }
 export interface AutoCloseResult extends Edit { added: number; withinStock: boolean; withinTable: boolean }
@@ -88,12 +89,12 @@ interface Found { pieces: Piece[]; added: number; cost: number }
 type FlexUse = 'none' | 'straight' | 'bent'
 
 function search(edit: Edit, conn: Connections, from: OpenPort, to: OpenPort, o: AutoCloseOptions, stock: Counts, inTable: boolean, use: FlexUse, until: number, best: Found | null = null): Found | null {
-  const goal = { ...to.pose, h: to.pose.h + 180 }, size = tableStuds(o.table)
+  const goal = { ...to.pose, h: to.pose.h + 180 }, box = inTable ? placeBox(o.table) : null
   // Curves turn by 22.5°, so ends at another angle can only be joined by bending.
   const off = Math.abs(norm(goal.h - from.pose.h)) % CURVE_ANGLE
   if (use !== 'bent' && Math.min(off, CURVE_ANGLE - off) >= 1) return null
   const longest = use === 'none' ? dubins(from.pose, goal) / PIECE + MAX_DETOUR : Infinity
-  const obstacles = [...edit.pieces.map(p => ({ id: p.id, ...bodyOf(p) })), ...(o.clear ?? []).map(shape => ({ id: '', x: 0, y: 0, shape }))]
+  const obstacles = [...edit.pieces.map(p => ({ id: p.id, ...bodyOf(p) })), ...(o.clear ?? []).map(shape => ({ id: '', x: 0, y: 0, shape })), ...(box && o.table.room ? barriers(o.table.room).map(q => ({ id: '', x: 0, y: 0, shape: { quads: [q], ...boundsOf(q)! } })) : [])]
   const flexRadius = 4 / (o.limit * Math.PI / 180), before = use === 'bent' ? findOverlaps(edit.pieces, conn) : null
   const exact = Math.min(o.tolerance * 0.5, 0.5)
   const heap = new Heap<Node>(), seen = new Map<number, number>()
@@ -141,7 +142,7 @@ function search(edit: Edit, conn: Connections, from: OpenPort, to: OpenPort, o: 
       const pose = { x: x + end.x, y: y + end.y, h: end.h }
       const key = ((Math.round(pose.x * 2) + 50000) * 100000 + Math.round(pose.y * 2) + 50000) * 400 + Math.round(norm(pose.h)) + 180, n = node.n + 1, g = node.g + (s.type === 'flex' ? FLEX_COST : 1)
       if ((seen.get(key) ?? Infinity) <= g) continue
-      if (inTable && (x + shape.x0 < 0.29 || y + shape.y0 < 0.29 || x + shape.x1 > size.w - 0.29 || y + shape.y1 > size.h - 0.29)) continue
+      if (box && (x + shape.x0 < box.x0 + 0.29 || y + shape.y0 < box.y0 + 0.29 || x + shape.x1 > box.x1 - 0.29 || y + shape.y1 > box.y1 - 0.29)) continue
       const arrives = dist(pose, goal) <= exact
       if (obstacles.some(b => hit(shape, x, y, b.shape, b.x, b.y) && !(node.n === 0 && b.id === from.id) && !(arrives && b.id === to.id))) continue
       let self = false
@@ -169,7 +170,8 @@ export function autoClose(edit: Edit, o: AutoCloseOptions, ms = 2400): AutoClose
   const any: Counts = { ...emptyCounts(), straight: 1e4, curve: 1e4, flex: 40 }
   const stock = { ...o.stock }
   for (const k of ['straight', 'curve', 'flex'] as const) stock[k] = Math.max(0, stock[k])
-  const passes = [{ stock, inTable: o.table.enabled, own: true }, { stock: any, inTable: o.table.enabled, own: false }, ...(o.table.enabled ? [{ stock: any, inTable: false, own: false }] : [])]
+  const limited = !!placeBox(o.table)
+  const passes = [{ stock, inTable: limited, own: true }, { stock: any, inTable: limited, own: false }, ...(limited ? [{ stock: any, inTable: false, own: false }] : [])]
   const near = targets.slice(0, 3), share = ms / passes.length / near.length / 3
   // Whole pieces that fit exactly are better than flex, so look for those first.
   for (const pass of passes) for (const useFlex of [false, true]) for (const to of near) {
