@@ -1,7 +1,7 @@
 import type { SnapKind } from './core/room'
 import type { PieceType, ToolId } from './core/catalog'
 import type { Shape } from './core/storage'
-import type { Trait } from './core/taste'
+import type { Aspect, Trait } from './core/taste'
 import type { Theme } from './core/themes'
 import type { TemplateId } from './core/layout'
 
@@ -18,10 +18,11 @@ const en = {
   generateHint: 'Uses your inventory and the table size. Each press gives a different one. You can undo it.',
   usedAll: 'All {n} pieces used.',
   usedSome: '{u} of {n} pieces used. Left over:',
+  aspects: { shape: 'Shape', routes: 'Switches' } as Record<Aspect, string>, aspectHints: { shape: 'Outline, bends, straights and flex track', routes: 'Routes, dead ends and length between switches' } as Record<Aspect, string>,
   rate: 'Rate this circuit', starsLabel: '{n} of 5 stars', starTitles: ['I dislike it', 'Not much', 'It is fine', 'I like it', 'I love it'],
-  rateHint: 'Rate it and the next ones will be more to your taste. Keys 1 to 5 work too.',
+  rateHint: 'Rate it and the next ones will be more to your taste. Keys 1 to 5 rate the marked row and move on to the next.',
   learned: 'Learned from {n} ratings', learnedLittle: 'Still too little to tell. Use high and low ratings.', likes: 'You like more:', dislikes: 'You like less:', useTaste: 'Use my ratings', ratings: 'Circuit ratings', noRatings: 'You have not rated any circuit yet. Do it in “Use up” mode.', forget: 'Reset ratings', confirmForget: 'Delete all your ratings? This cannot be undone.',
-  traits: { loops: 'several routes', deadEnds: 'dead ends', inward: 'inward bends', crossings: 'crossings', flex: 'flex curves', straights: 'long straights', zigzag: 'short bends', usage: 'using many pieces', s: 'S shapes', c: 'C shapes', corner: 'L shapes', free: 'free shapes' } as Record<Trait | Theme, string>,
+  traits: { loops: 'several routes', deadEnds: 'dead ends', inward: 'inward bends', crossings: 'crossings', flex: 'flex curves', straights: 'long straights', zigzag: 'short bends', spacing: 'long runs between switches', s: 'S shapes', c: 'C shapes', corner: 'L shapes', free: 'free shapes' } as Record<Trait | Theme, string>,
   print: 'Print', exportPdf: 'Export PDF', paper: 'Paper', orientation: 'Orientation', auto: 'Automatic', landscape: 'Landscape', portrait: 'Portrait', printList: 'Parts list', printTable: 'Show the table',
   shape: 'Shape', shapes: { any: 'Any', s: 'S', c: 'C', corner: 'L', free: 'Free' } as Record<Shape, string>,
   shapeHints: { any: 'A different shape each time', s: 'Long sides swing in an S', c: 'Two round ends with a bay between them', corner: 'Corner shape with a rounded notch', free: 'Ovals, figures of eight and clover leaves' } as Record<Shape, string>,
@@ -89,10 +90,11 @@ const es: Dict = {
   generateHint: 'Usa tu inventario y el tamaño de la mesa. Cada vez sale uno distinto. Puedes deshacerlo.',
   usedAll: 'Usadas las {n} piezas.',
   usedSome: 'Usadas {u} de {n} piezas. Sobran:',
+  aspects: { shape: 'Forma', routes: 'Desvíos' }, aspectHints: { shape: 'Contorno, curvas, rectas y vía flexible', routes: 'Recorridos, ramales y distancia entre desvíos' },
   rate: 'Puntúa este circuito', starsLabel: '{n} de 5 estrellas', starTitles: ['No me gusta', 'Poco', 'Está bien', 'Me gusta', 'Me encanta'],
-  rateHint: 'Puntúalo y los siguientes se acercarán más a tu gusto. También con las teclas 1 a 5.',
+  rateHint: 'Puntúalo y los siguientes se acercarán más a tu gusto. Las teclas 1 a 5 puntúan la fila marcada y pasan a la siguiente.',
   learned: 'Aprendido de {n} puntuaciones', learnedLittle: 'Aún es poco para sacar conclusiones. Usa notas altas y bajas.', likes: 'Te gusta más:', dislikes: 'Te gusta menos:', useTaste: 'Usar mis puntuaciones', ratings: 'Puntuaciones de circuitos', noRatings: 'Aún no has puntuado ningún circuito. Se hace en el modo «Consumir».', forget: 'Restablecer puntuaciones', confirmForget: '¿Borrar todas tus puntuaciones? No se puede deshacer.',
-  traits: { loops: 'varios recorridos', deadEnds: 'ramales sin salida', inward: 'curvas hacia dentro', crossings: 'cruces', flex: 'curvas flexibles', straights: 'rectas largas', zigzag: 'curvas cortas', usage: 'gastar muchas piezas', s: 'formas en S', c: 'formas en C', corner: 'formas en L', free: 'formas libres' },
+  traits: { loops: 'varios recorridos', deadEnds: 'ramales sin salida', inward: 'curvas hacia dentro', crossings: 'cruces', flex: 'curvas flexibles', straights: 'rectas largas', zigzag: 'curvas cortas', spacing: 'tramos largos entre desvíos', s: 'formas en S', c: 'formas en C', corner: 'formas en L', free: 'formas libres' },
   print: 'Imprimir', exportPdf: 'Exportar PDF', paper: 'Papel', orientation: 'Orientación', auto: 'Automática', landscape: 'Horizontal', portrait: 'Vertical', printList: 'Lista de piezas', printTable: 'Mostrar la mesa',
   shape: 'Forma', shapes: { any: 'Al azar', s: 'S', c: 'C', corner: 'L', free: 'Libre' },
   shapeHints: { any: 'Una forma distinta cada vez', s: 'Los lados largos serpentean en S', c: 'Dos extremos redondos con una bahía en medio', corner: 'Esquina con una muesca redondeada', free: 'Óvalos, ochos y tréboles' },
@@ -159,10 +161,11 @@ const de: Dict = {
   generateHint: 'Nutzt deinen Bestand und die Tischgröße. Jedes Mal entsteht eine andere. Lässt sich rückgängig machen.',
   usedAll: 'Alle {n} Teile verbaut.',
   usedSome: '{u} von {n} Teilen verbaut. Übrig:',
+  aspects: { shape: 'Form', routes: 'Weichen' }, aspectHints: { shape: 'Umriss, Bögen, Geraden und Flexgleise', routes: 'Fahrwege, Stumpfgleise und Abstand der Weichen' },
   rate: 'Strecke bewerten', starsLabel: '{n} von 5 Sternen', starTitles: ['Gefällt mir nicht', 'Weniger', 'In Ordnung', 'Gefällt mir', 'Großartig'],
-  rateHint: 'Bewerte sie, dann treffen die nächsten eher deinen Geschmack. Auch mit den Tasten 1 bis 5.',
+  rateHint: 'Bewerte sie, dann treffen die nächsten eher deinen Geschmack. Die Tasten 1 bis 5 bewerten die markierte Zeile und springen zur nächsten.',
   learned: 'Aus {n} Bewertungen gelernt', learnedLittle: 'Noch zu wenig für ein Urteil. Vergib hohe und niedrige Noten.', likes: 'Gefällt dir mehr:', dislikes: 'Gefällt dir weniger:', useTaste: 'Meine Bewertungen nutzen', ratings: 'Streckenbewertungen', noRatings: 'Du hast noch keine Strecke bewertet. Das geht im Modus „Aufbrauchen“.', forget: 'Bewertungen zurücksetzen', confirmForget: 'Alle deine Bewertungen löschen? Das lässt sich nicht rückgängig machen.',
-  traits: { loops: 'mehrere Fahrwege', deadEnds: 'Stumpfgleise', inward: 'Bögen nach innen', crossings: 'Kreuzungen', flex: 'Flexkurven', straights: 'lange Geraden', zigzag: 'kurze Bögen', usage: 'viele Teile verbauen', s: 'S-Formen', c: 'C-Formen', corner: 'L-Formen', free: 'freie Formen' },
+  traits: { loops: 'mehrere Fahrwege', deadEnds: 'Stumpfgleise', inward: 'Bögen nach innen', crossings: 'Kreuzungen', flex: 'Flexkurven', straights: 'lange Geraden', zigzag: 'kurze Bögen', spacing: 'lange Strecken zwischen Weichen', s: 'S-Formen', c: 'C-Formen', corner: 'L-Formen', free: 'freie Formen' },
   print: 'Drucken', exportPdf: 'PDF exportieren', paper: 'Papier', orientation: 'Ausrichtung', auto: 'Automatisch', landscape: 'Querformat', portrait: 'Hochformat', printList: 'Teileliste', printTable: 'Tisch anzeigen',
   shape: 'Form', shapes: { any: 'Zufall', s: 'S', c: 'C', corner: 'L', free: 'Frei' },
   shapeHints: { any: 'Jedes Mal eine andere Form', s: 'Die langen Seiten schwingen in S-Form', c: 'Zwei runde Enden mit einer Bucht dazwischen', corner: 'Eckform mit runder Kerbe', free: 'Ovale, Achten und Kleeblätter' },

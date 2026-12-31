@@ -1,6 +1,6 @@
 import { PIECE_TYPES, SETS, emptyCounts } from './catalog'
 import type { Inventory } from './budget'
-import { MAX_RATINGS, TRAITS, type Rating, type Traits } from './taste'
+import { ASPECTS, MAX_RATINGS, TRAITS, TYPICAL, type Marks, type Rating, type Traits } from './taste'
 import { THEMES, type Style, type Theme } from './themes'
 import type { Piece } from './geometry'
 import { newId, template, type Table } from './layout'
@@ -42,8 +42,9 @@ function parseRoom(raw: unknown): Wall[] {
 
 function parseGenerated(raw: unknown): Generated | undefined {
   const g = rec(raw), t = rec(g.traits), theme = THEMES.find(x => x === g.theme)
-  if (typeof g.id !== 'string' || !theme || !TRAITS.every(k => typeof t[k] === 'number' && Number.isFinite(t[k]))) return undefined
-  return { id: g.id.slice(0, 40), theme, traits: Object.fromEntries(TRAITS.map(k => [k, num(t[k], 0, 0, 2)])) as Traits }
+  if (typeof g.id !== 'string' || !theme || !TRAITS.some(k => typeof t[k] === 'number')) return undefined
+  // A trait added later is unknown for older circuits: take the usual value, which teaches nothing.
+  return { id: g.id.slice(0, 40), theme, traits: Object.fromEntries(TRAITS.map(k => [k, num(t[k], TYPICAL[k], 0, 2)])) as Traits }
 }
 
 /** Files and saved data are untrusted: rebuild a clean document or return null. */
@@ -88,8 +89,10 @@ export function load(untitled: string): Saved {
       room: { angle: num(rec(s.room).angle, 45, 0, 90), grid: num(rec(s.room).grid, 5, 0, 100), objects: rec(s.room).objects !== false },
     },
     ratings: (Array.isArray(raw.ratings) ? raw.ratings : []).flatMap(x => {
-      const g = parseGenerated(x), stars = rec(x).stars
-      return g && typeof stars === 'number' && stars >= 1 && stars <= 5 ? [{ ...g, stars: Math.round(stars) }] : []
+      // Older ratings had one mark for everything.
+      const g = parseGenerated(x), old = rec(x).stars, raw = rec(rec(x).marks), marks: Marks = {}
+      for (const k of ASPECTS) { const v = raw[k] ?? old; if (typeof v === 'number' && v >= 1 && v <= 5) marks[k] = Math.round(v) }
+      return g && Object.keys(marks).length ? [{ ...g, marks }] : []
     }).slice(-MAX_RATINGS),
     lang: typeof raw.lang === 'string' ? raw.lang : null,
   }

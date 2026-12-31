@@ -153,3 +153,8 @@ tfoot th, tfoot td { font-weight: 600; border: 0; }
 .quick-room { background: #fff6d1; }
 .picked h2, .quick-room h2 { margin-top: 8px; }
 .warn { color: var(--bad); }
+
+.aspect { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 1px 6px; border-radius: 6px; }
+.aspect > span { font-size: 13px; }
+.aspect .stars button { flex: none; width: 25px; font-size: 21px; }
+.aspect.next { background: #fff6d1; }

@@ -7,7 +7,7 @@ import { CURVE_ANGLE, PIECE_TYPES, emptyCounts, type Counts, type PieceType } fr
 import { add, total } from './budget'
 import { hit, laid, pieceOf, type Laid } from './fast'
 import { layoutBounds, norm, transform, type Piece, type Pose } from './geometry'
-import { appeal, type Taste, type Traits } from './taste'
+import { TYPICAL, appeal, type Taste, type Traits } from './taste'
 import type { Style, Theme } from './themes'
 import { Heap, dubins } from './close'
 import { centreOn, placeBox, portsMeet, type Table } from './layout'
@@ -215,8 +215,32 @@ function arcsOf(steps: Step[], closed: boolean): { arcs: { dir: number; n: numbe
   return { arcs, main: Math.sign(main) }
 }
 
+/** Lengths of the runs from one switch to the next, in straights. */
+function stretchesOf(plan: Plan): number[] {
+  const out: number[] = []
+  const scan = (steps: Step[], closed: boolean, between: boolean) => {
+    // `first` is what lies before the first switch: on a loop it belongs to the last run.
+    let run = 0, first: number | null = null
+    const at = () => { if (first === null && !between) first = run; else out.push(run); first ??= run; run = 0 }
+    for (const s of steps) {
+      if (s.t === 'P') { at(); if (s.tail.length) scan(s.tail, false, s.out !== undefined) }
+      else if (s.t === 'Q') { at(); out.push(s.k + 2, s.k + 2) }
+      else run += s.t === 'T' ? s.n / 4 : lengthOf(s) / 16
+    }
+    if (between) out.push(run)
+    else if (closed && first !== null) out.push(run + first)
+  }
+  for (const s of plan.strands) scan(s.steps, s.closed, false)
+  return out
+}
+/** A run between switches should hold a short train: about this many straights (77 cm). */
+const GOOD_STRETCH = 6
+/** Below this a run looks like a mistake, whatever it adds in pieces. */
+const MIN_STRETCH = 4
+const SHORT_STRETCH = 4
+
 /** Traits of a plan, each scaled to roughly 0-1. */
-function traitsOf(plan: Plan, count: Counts, owned: number): Traits {
+function traitsOf(plan: Plan, count: Counts): Traits {
   let loops = 0, dead = 0, inward = 0, kinks = 0, bent = 0
   const scan = (steps: Step[], closed: boolean) => {
     const { arcs, main } = arcsOf(steps, closed)
@@ -233,11 +257,12 @@ function traitsOf(plan: Plan, count: Counts, owned: number): Traits {
     }
   }
   for (const s of plan.strands) scan(s.steps, s.closed)
-  const cap = (v: number) => Math.min(1.5, v)
+  const cap = (v: number) => Math.min(1.5, v), runs = stretchesOf(plan)
   return {
     loops: cap(loops / 3), deadEnds: cap(dead / 3), inward: cap(inward / 12), crossings: cap(count.cross + count.dcross),
     flex: count.flex ? bent / count.flex : 0, straights: count.straight / Math.max(1, count.straight + count.curve),
-    zigzag: cap(kinks / 8), usage: total(count) / Math.max(1, owned),
+    zigzag: cap(kinks / 8),
+    spacing: runs.length ? runs.reduce((s, v) => s + Math.min(1.5, v / GOOD_STRETCH), 0) / runs.length : TYPICAL.spacing,
   }
 }
 
@@ -267,6 +292,7 @@ function quality(plan: Plan, count: Counts, style: Style, curvesLeft: number): n
     }
   }
   for (const s of plan.strands) judge(s.steps, s.closed)
+  for (const v of stretchesOf(plan)) q -= SHORT_STRETCH * (Math.max(0, GOOD_STRETCH - v) + 3 * Math.max(0, MIN_STRETCH - v))
   // Flex is for turns that no curve is left for.
   return q - WASTED_FLEX * Math.min(flexTurns, curvesLeft)
 }
@@ -298,10 +324,9 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
     if (found) spot = found
     return !!found
   }
-  const everything = total(have)
   /** General quality plus personal taste. The factor makes a clear preference worth about two shortcuts. */
   const rate = (plan: Plan, count: Counts) =>
-    quality(plan, count, style, have.curve - count.curve) + (taste ? 45 * appeal(taste, traitsOf(plan, count, everything)) : 0)
+    quality(plan, count, style, have.curve - count.curve) + (taste ? 45 * appeal(taste, traitsOf(plan, count)) : 0)
   const perTurn = flexLimit > 0 ? Math.max(2, Math.ceil(22.5 / flexLimit)) : Infinity
   const deadline = performance.now() + ms
   let best: { plan: Plan; pieces: Piece[]; score: number; spot: Spot | null } | null = null
@@ -490,8 +515,16 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
         return insertPair(st, bend, bend)
       }
       case 3: {
+        // Lengthen a passing loop that is there: one straight on each side, one opposite.
+        const loops = steps.flatMap((s, i) => (s.t === 'Q' ? [i] : []))
+        if (loops.length && (rnd() < 0.5 || !avail.switchL || !avail.switchR)) {
+          const i = pick(loops), q = steps[i] as Extract<Step, { t: 'Q' }>, longer = swap(steps, i, 1, [{ ...q, k: q.k + 1 }])
+          if (!st.closed) return longer
+          const at = slots(steps, (headings(steps)[i] + 8) % 16)
+          return at.length ? insert(longer, [S], pick(at)) : null
+        }
         if (!avail.switchL || !avail.switchR) return null
-        const k = avail.dcross ? 3 + int(2) : int(4), q = siding(avail, k)
+        const k = avail.dcross ? 3 + int(4) : 2 + int(5), q = siding(avail, k)
         if (!st.closed) return insertPair(st, [q], [])
         const b = compose(lengthOf(q), minus(avail, costOf([q])))
         return b && insertPair(st, [q], b)
@@ -514,7 +547,7 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
       }
       case 7: {
         if (!avail.switchL || !avail.switchR) return null
-        const k = avail.dcross ? 3 : int(4), at = runs(steps, 6 + k)
+        const k = avail.dcross ? 3 + int(3) : 2 + int(4), at = runs(steps, 6 + k)
         return at.length ? swap(steps, pick(at), 6 + k, [siding(avail, k)]) : null
       }
       case 8: {
@@ -630,8 +663,8 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
       return steps && { ...from, strands: from.strands.map((x, k) => (k === i ? { ...x, steps } : x)) }
     }
     if (avail.switchL + avail.switchR < 2) return null
-    // Of the shortcuts found in the time given, the longest makes the most interesting circuit.
-    let found: { plan: Plan; length: number } | null = null
+    // Of the shortcuts found in the time given, keep the one that makes the best circuit.
+    let found: { plan: Plan; score: number } | null = null
     while (performance.now() < until) {
       const one = place(plan, { out: id }), two = one && place(one, { into: id })
       if (!two || !covers(have, used(two))) continue
@@ -642,10 +675,11 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
       if (dubins(from, { ...goal, h: goal.h + 180 }) > 260) continue
       const tail = findShortcut(built, from, goal, minus(have, used(two)), Math.min(until, performance.now() + ms / 140))
       // A shortcut of two or three pieces is just a kink beside the main line.
-      if (!tail || tail.length < 4) continue
+      if (!tail || tail.length < 5) continue
       const fill = (steps: Step[]): Step[] => steps.map(s => (s.t !== 'P' ? s : s.out === id ? { ...s, tail } : { ...s, tail: fill(s.tail) }))
       const done: Plan = { ...two, strands: two.strands.map(x => ({ ...x, steps: fill(x.steps) })) }, final = build(done)
-      if (linked(final) && fitsIn(final.items)) found = !found || tail.length > found.length ? { plan: done, length: tail.length } : found
+      const score = rate(done, used(done)) + tail.length
+      if ((!found || score > found.score) && linked(final) && fitsIn(final.items)) found = { plan: done, score }
     }
     if (found) links++
     return (found as { plan: Plan } | null)?.plan ?? null
@@ -676,7 +710,7 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
     // One of them sat on the branch of the other.
     if (!from || !goal || dubins(from, { ...goal, h: goal.h + 180 }) > 300) return null
     const tail = findShortcut(built, from, goal, minus(have, used(bare)), until)
-    if (!tail || tail.length < 3) return null
+    if (!tail || tail.length < 5) return null
     links++
     return make(tail)
   }
@@ -765,7 +799,7 @@ export function generate({ taste, style, theme, have, table, flexLimit, ms, seed
   }
   const pairs = Number.isFinite(perTurn) ? Math.floor(have.flex / (2 * perTurn)) * 2 : 0
   const found = best as { plan: Plan; pieces: Piece[]; spot: Spot | null } | null
-  const info = { traits: closed && best ? traitsOf((best as { plan: Plan }).plan, used((best as { plan: Plan }).plan), everything) : null, score: best ? (best as { score: number }).score : 0, themed: !!best && !!(best as { plan: Plan }).plan.outlined, closed, reason: closed ? null : possible ? 'table' as const : 'curves' as const, short: Math.max(0, 16 - 2 * Math.floor(have.curve / 2) - pairs) }
+  const info = { traits: closed && best ? traitsOf((best as { plan: Plan }).plan, used((best as { plan: Plan }).plan)) : null, score: best ? (best as { score: number }).score : 0, themed: !!best && !!(best as { plan: Plan }).plan.outlined, closed, reason: closed ? null : possible ? 'table' as const : 'curves' as const, short: Math.max(0, 16 - 2 * Math.floor(have.curve / 2) - pairs) }
   if (!found) return { pieces: [], used: emptyCounts(), ...info }
 
   let pieces = found.pieces.map(p => ({ ...p, id: crypto.randomUUID().slice(0, 8) }))

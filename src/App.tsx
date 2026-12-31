@@ -3,7 +3,7 @@ import { CM_PER_STUD, CONSUMES, PIECE_TYPES, TOOLS, type PieceType, type Tool } 
 import { missing, owned, total, used } from './core/budget'
 import { GRACE, compareClosed, isGood, joinableEnds } from './core/close'
 import { closeWithFlex } from './core/flex'
-import { MAX_RATINGS, explain, learn, pickTheme } from './core/taste'
+import { ASPECTS, MAX_RATINGS, explain, type Aspect, type Marks, learn, pickTheme } from './core/taste'
 import type { GenerateResult } from './core/generate'
 import type { Jobs } from './core/jobs.worker'
 import { attach, centreLines, dist, layoutBounds, localPorts, transform, worldPorts, type Piece, type Pt } from './core/geometry'
@@ -192,15 +192,21 @@ export function App() {
   }
   const openPrint = () => { noteUse('print'); setPrinting(true) }
   const closing = busy === 'close' || busy === 'closeAll'
-  const stars = data.ratings.find(x => x.id === doc.generated?.id)?.stars ?? 0
+  const marks: Marks = data.ratings.find(x => x.id === doc.generated?.id)?.marks ?? {}
+  /** Aspect that the number keys rate next. */
+  const [turnOf, setTurnOf] = useState<{ id?: string; i: number }>({ i: 0 })
+  const next = turnOf.id === doc.generated?.id ? turnOf.i : Math.max(0, ASPECTS.findIndex(a => !marks[a]))
   /** Rate the circuit on the table; giving the same rating again takes it back. */
-  const rateCircuit = (n: number) => {
+  const rateCircuit = (aspect: Aspect, n: number) => {
     const g = doc.generated
     if (!g) return
     setData(d => {
       const rest = d.ratings.filter(x => x.id !== g.id)
-      return { ...d, ratings: n === stars ? rest : [...rest, { ...g, stars: n }].slice(-MAX_RATINGS) }
+      const now = { ...d.ratings.find(x => x.id === g.id)?.marks }
+      if (now[aspect] === n) delete now[aspect]; else now[aspect] = n
+      return { ...d, ratings: Object.keys(now).length ? [...rest, { ...g, marks: now }].slice(-MAX_RATINGS) : rest }
     })
+    setTurnOf({ id: g.id, i: (ASPECTS.indexOf(aspect) + 1) % ASPECTS.length })
   }
   const generateCircuit = () => {
     if (busy) return
@@ -309,7 +315,7 @@ export function App() {
     else if (k === '.') { done(); bend(1) }
     else if (k === '0') { done(); fit() }
     else if (k === 'g') { done(); if (!e.repeat) closeCircuit(!e.shiftKey) }
-    else if (/^[1-5]$/.test(k) && mode === 'consume' && doc.generated) { done(); rateCircuit(Number(k)) }
+    else if (/^[1-5]$/.test(k) && mode === 'consume' && doc.generated) { done(); rateCircuit(ASPECTS[next], Number(k)) }
     else if (k === 'n' && mode === 'consume') { done(); if (!e.repeat) generateCircuit() }
     else if (k === 'escape') { setSelection([]); setHelp(false) }
   }
@@ -469,10 +475,13 @@ export function App() {
           </div>}
           {doc.generated && <div className="rate">
             <b>{t.rate}</b>
-            <div className="stars" role="group" aria-label={t.rate}>
-              {[1, 2, 3, 4, 5].map(n => <button key={n} className={n <= stars ? 'on' : ''} aria-pressed={n === stars} aria-label={fill(t.starsLabel, { n })} title={t.starTitles[n - 1]}
-                onClick={() => rateCircuit(n)}>★</button>)}
-            </div>
+            {ASPECTS.map((a, i) => <div key={a} className={`aspect ${i === next ? 'next' : ''}`} title={t.aspectHints[a]}>
+              <span>{t.aspects[a]}</span>
+              <div className="stars" role="group" aria-label={t.aspects[a]}>
+                {[1, 2, 3, 4, 5].map(n => <button key={n} className={n <= (marks[a] ?? 0) ? 'on' : ''} aria-pressed={n === marks[a]} aria-label={`${t.aspects[a]}: ${fill(t.starsLabel, { n })}`} title={`${t.aspectHints[a]} · ${t.starTitles[n - 1]}`}
+                  onClick={() => rateCircuit(a, n)}>★</button>)}
+              </div>
+            </div>)}
           </div>}
           {data.ratings.length > 0 ? <details className="learned">
             <summary>{fill(t.learned, { n: data.ratings.length })}</summary>
