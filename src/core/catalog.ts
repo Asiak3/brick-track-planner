@@ -62,6 +62,8 @@ export interface LegoSet {
 // Track contents from the Rebrickable catalogue (downloaded 2026-12-30).
 // The 2025+ straight/curve moulds (7389, 2827) count as ordinary straights/curves, and so do
 // the special straights with a lever (7442) or re-railer (2824).
+// A level crossing is built from ordinary bricks, so parts lists do not show it: these come from
+// set descriptions and reviews (looked up 2027-01-01). Some are only ramps, without barriers.
 export const SETS: LegoSet[] = [
   { id: '60205', name: 'Tracks', year: 2018, parts: { straight: 8, curve: 4, flex: 8 } },
   { id: '60238', name: 'Switch Tracks', year: 2018, parts: { curve: 4, switchL: 1, switchR: 1 } },
@@ -73,14 +75,14 @@ export const SETS: LegoSet[] = [
   { id: '60470', name: 'Explorer Train', year: 2025, parts: { straight: 6, curve: 16 } },
   { id: '60473', name: 'The City Tower', year: 2025, parts: { straight: 2, ramp: 2 } },
   { id: '60506', name: 'Classic Beach Tram', year: 2026, parts: { straight: 2, ramp: 1 } },
-  { id: '60508', name: 'Police Train Heist', year: 2026, parts: { straight: 6, curve: 16 } },
+  { id: '60508', name: 'Police Train Heist', year: 2026, parts: { straight: 6, curve: 16, crossing: 1 } },
   { id: '60509', name: 'Harbor Freight Train', year: 2026, parts: { straight: 4, ramp: 1 } },
   { id: '60511', name: 'Vintage Steam Train', year: 2026, parts: { straight: 4, ramp: 1 } },
   { id: '60197', name: 'Passenger Train', year: 2018, parts: { straight: 4, curve: 16 } },
-  { id: '60198', name: 'Cargo Train', year: 2018, parts: { straight: 16, curve: 16, switchL: 1 } },
-  { id: '60098', name: 'Heavy-Haul Train', year: 2015, parts: { straight: 12, curve: 16 } },
+  { id: '60198', name: 'Cargo Train', year: 2018, parts: { straight: 16, curve: 16, switchL: 1, crossing: 1 } },
+  { id: '60098', name: 'Heavy-Haul Train', year: 2015, parts: { straight: 12, curve: 16, crossing: 1 } },
   { id: '60050', name: 'Train Station', year: 2014, parts: { straight: 4 } },
-  { id: '60051', name: 'High-Speed Passenger Train', year: 2014, parts: { straight: 4, curve: 16 } },
+  { id: '60051', name: 'High-Speed Passenger Train', year: 2014, parts: { straight: 4, curve: 16, crossing: 1 } },
   { id: '60052', name: 'Cargo Train', year: 2014, parts: { straight: 8, curve: 20, switchL: 1, switchR: 1 } },
   { id: '7499', name: 'Flexible and Straight Tracks', year: 2011, parts: { straight: 8, flex: 16 } },
   { id: '3677', name: 'Red Cargo Train', year: 2011, parts: { straight: 8, curve: 16, flex: 16 } },
@@ -94,6 +96,6 @@ export const SETS: LegoSet[] = [
   { id: '7895', name: 'Switching Tracks', year: 2006, parts: { curve: 4, switchL: 1, switchR: 1 } },
   { id: '7896', name: 'Straight and Curved Rails', year: 2006, parts: { straight: 8, curve: 8 } },
   { id: '7897', name: 'Passenger Train', year: 2006, parts: { straight: 4, curve: 16 } },
-  { id: '7898', name: 'Cargo Train Deluxe', year: 2006, parts: { straight: 8, curve: 20, switchL: 1, switchR: 1 } },
+  { id: '7898', name: 'Cargo Train Deluxe', year: 2006, parts: { straight: 8, curve: 20, switchL: 1, switchR: 1, crossing: 1 } },
   { id: '4519', name: 'Rail Crossing (9V)', year: 1999, parts: { cross: 1 } },
 ]
