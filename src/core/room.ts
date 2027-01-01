@@ -199,6 +199,16 @@ export function joinWalls(walls: Wall[], reach = 0.05): Wall[] {
 }
 export const rectangle = (a: Pt, b: Pt): Wall => ({ points: [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }], closed: true })
 
+/** Middle of the measure beside each wall, for text of the given height: on the side away from the floor. */
+export function measureSpots(walls: Wall[], size: number): (Pt & { side: number; edge: Edge })[] {
+  const outline = outlineOf(walls)
+  return edgesOf(walls).filter(e => !walls[e.w].thing).map(edge => {
+    const { a, b, w } = edge, m = across(a, b), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2
+    const side = (onFloor({ x: x + m.x, y: y + m.y }, walls) ? -1 : 1) * ((walls[w] === outline ? 8 : 2) + size)
+    return { x: x + m.x * side, y: y + m.y * side, side, edge }
+  })
+}
+
 // ---- Things on the floor -------------------------------------------------
 
 /** Corners of each form; a round one is close enough to a circle with 24. */

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { PIECE_TYPES, SETS, type Counts } from '../core/catalog'
 import { RETIRED, suggestOldPacks, suggestPacks, total, type Inventory } from '../core/budget'
 import type { Table } from '../core/layout'
@@ -51,13 +51,13 @@ export function SidePanel(p: Props) {
         {tab === 'count' && <Count {...p} />}
         {tab === 'inventory' && <>
           <h2>{t.sets}</h2><p className="hint">{t.setsHint}</p>
-          <ul className="rows">
-            {SETS.map(s => <li key={s.id}>
-              <div><b>{s.id}</b> {s.name} <small>{s.year}</small>
+          {[SETS.filter(s => !s.theme), SETS.filter(s => s.theme)].map((list, i) => <Fragment key={i}>{i > 0 && <h2>{t.otherSets}</h2>}<ul className="rows">
+            {list.map(s => <li key={s.id}>
+              <div><b>{s.id}</b> {s.name} <small>{s.theme && `${s.theme} · `}{s.year}</small>
                 <small className="contents">{PIECE_TYPES.filter(k => s.parts[k]).map(k => `${s.parts[k]} ${t.pieces[k]}`).join(' · ')}</small></div>
               <Num label={`${s.id} ${s.name}`} value={inventory.sets[s.id] ?? 0} onChange={n => p.setInventory({ ...inventory, sets: { ...inventory.sets, [s.id]: n } })} />
             </li>)}
-          </ul>
+          </ul></Fragment>)}
           <h2>{t.loose}</h2>
           <ul className="rows">
             {PIECE_TYPES.map(k => <li key={k}><div>{t.pieces[k]}</div>

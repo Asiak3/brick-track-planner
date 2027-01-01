@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { boundsOf, dist, type Pt } from '../core/geometry'
-import { across, angleOf, cm, edgesOf, onFloor, outlineOf, readThing, type Wall } from '../core/room'
+import { across, angleOf, cm, measureSpots, outlineOf, readThing, type Wall } from '../core/room'
 
 const path = (w: Wall) => 'M' + w.points.map(p => `${p.x.toFixed(3)} ${p.y.toFixed(3)}`).join('L') + (w.closed ? 'Z' : '')
 const WALL = '#59636b'
@@ -42,11 +42,9 @@ export function Measure({ a, b, text, size, side, on, onPick }: { a: Pt; b: Pt; 
 }
 
 export function RoomMeasures({ walls, size, format, picked, onPick }: { walls: Wall[]; size: number; format: (cm: number) => string; picked?: { w: number; i: number } | null; onPick?: (w: number, i: number) => void }) {
-  return <g fontFamily="Segoe UI, Arial, sans-serif">{edgesOf(walls).filter(e => !walls[e.w].thing).map(({ a, b, w, i }) => {
+  return <g fontFamily="Segoe UI, Arial, sans-serif">{measureSpots(walls, size).map(({ side, edge: { a, b, w, i } }) => {
     const l = dist(a, b), text = format(cm(l)), on = picked?.w === w && picked.i === i
     if (!on && l < size * 0.56 * text.length) return null
-    const m = across(a, b), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, outer = walls[w] === outlineOf(walls)
-    const side = onFloor({ x: mid.x + m.x, y: mid.y + m.y }, walls) ? -1 : 1
-    return <Measure key={`${w}-${i}`} a={a} b={b} text={text} size={size} side={side * ((outer ? 8 : 2) + size)} on={on} onPick={onPick && (() => onPick(w, i))} />
+    return <Measure key={`${w}-${i}`} a={a} b={b} text={text} size={size} side={side} on={on} onPick={onPick && (() => onPick(w, i))} />
   })}</g>
 }

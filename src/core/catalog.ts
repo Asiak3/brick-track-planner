@@ -56,6 +56,8 @@ export interface LegoSet {
   id: string
   name: string
   year: number
+  /** Theme, when it is not City. */
+  theme?: string
   parts: Partial<Counts>
 }
 
@@ -97,5 +99,17 @@ export const SETS: LegoSet[] = [
   { id: '7896', name: 'Straight and Curved Rails', year: 2006, parts: { straight: 8, curve: 8 } },
   { id: '7897', name: 'Passenger Train', year: 2006, parts: { straight: 4, curve: 16 } },
   { id: '7898', name: 'Cargo Train Deluxe', year: 2006, parts: { straight: 8, curve: 20, switchL: 1, switchR: 1, crossing: 1 } },
+  { id: '10254', name: 'Winter Holiday Train', year: 2016, theme: 'Christmas', parts: { curve: 16 } },
+  { id: '10259', name: 'Winter Village Station', year: 2017, theme: 'Christmas', parts: { straight: 4 } },
+  { id: '10361', name: 'Holiday Express Train', year: 2025, theme: 'Christmas', parts: { curve: 16 } },
+  { id: '71044', name: 'Disney Train and Station', year: 2019, theme: 'Disney', parts: { straight: 4, curve: 16 } },
+  { id: '76423', name: 'Hogwarts Express & Hogsmeade Station', year: 2023, theme: 'Harry Potter', parts: { straight: 4, ramp: 2 } },
+  { id: '70424', name: 'Ghost Train Express', year: 2019, theme: 'Hidden Side', parts: { straight: 4, ramp: 1 } },
+  { id: '79111', name: 'Constitution Train Chase', year: 2013, theme: 'The Lone Ranger', parts: { straight: 4, curve: 16 } },
+  { id: '79110', name: 'Silver Mine Shootout', year: 2013, theme: 'The Lone Ranger', parts: { straight: 2 } },
+  { id: '910002', name: 'Studgate Train Station', year: 2023, theme: 'BrickLink Designer Program', parts: { straight: 6 } },
+  { id: '910034', name: 'Brick Cross', year: 2024, theme: 'BrickLink Designer Program', parts: { straight: 3 } },
+  { id: '910044', name: 'Wild West Train', year: 2025, theme: 'BrickLink Designer Program', parts: { straight: 8 } },
+  { id: '910066', name: 'Brick Railroad Locomotive', year: 2026, theme: 'BrickLink Designer Program', parts: { straight: 4 } },
   { id: '4519', name: 'Rail Crossing (9V)', year: 1999, parts: { cross: 1 } },
 ]
