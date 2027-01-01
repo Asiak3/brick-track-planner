@@ -1,7 +1,7 @@
 import { useReducer, useRef, type ReactNode } from 'react'
 import { boundsOf, dist, type Pt } from '../core/geometry'
 import {
-  across, angleOf, cm, cornerAngle, edgeCount, edgesOf, insertPoint, joinWalls, moveEdge, moveWall, nearestOn, parseTyped, rectangle, removeEdge, removePoint, setPoint, snapCorner, snapPoint, snapShift, studs,
+  across, angleOf, cm, cornerAngle, edgeCount, edgesOf, insertPoint, joinWalls, moveEdge, moveWall, nearestOn, parseTyped, rectangle, removeEdge, removePoint, setPoint, snapCorner, snapPoint, snapShift, snapThing, studs, within,
   type Snap, type SnapOptions, type Wall,
 } from '../core/room'
 import type { RoomSettings } from '../core/storage'
@@ -25,7 +25,7 @@ export interface RoomEditor {
   shown: Wall[]; picked: Picked | null; drafting: boolean; canClose: boolean; canUndo: boolean; canRedo: boolean
   typed: string; setTyped: (s: string) => void; enter: () => void; prompt: string
   finish: (closed?: boolean) => void; cancel: () => void; undo: () => void; redo: () => void; erase: () => void
-  change: (walls: Wall[]) => void; reset: () => void; /** Drop what is unfinished; ready to draw in an empty room, else to edit. */ rest: () => void
+  change: (walls: Wall[]) => void; select: (p: Picked) => void; reset: () => void; /** Drop what is unfinished; ready to draw in an empty room, else to edit. */ rest: () => void
   /** What the canvas passes on. */
   down: (p: Pt, e: Pointer) => void; move: (p: Pt, e: Pointer) => void; up: (p: Pt, e: Pointer) => void; right: () => void; drop: () => void
   key: (e: KeyboardEvent) => boolean
@@ -112,9 +112,11 @@ export function useRoomEditor({ walls, onChange, scale, settings, setSettings, f
 
   const pick = (p: Pt): Picked | null => {
     const list = now.current, reach = 9 * u
+    // Things are only taken whole.
+    for (let k = list.length - 1; k >= 0; k--) if (list[k].thing && within(p, list[k].points)) return { w: k, kind: 'all', i: 0 }
     let best: { v: Picked; d: number } | null = null
-    list.forEach((w, k) => w.points.forEach((q, i) => { const d = dist(p, q); if (d <= reach && (!best || d < best.d)) best = { v: { w: k, kind: 'point', i }, d } }))
-    if (!best) for (const e of edgesOf(list)) { const d = dist(p, nearestOn(e, p)); if (d <= reach && (!best || d < (best as { d: number }).d)) best = { v: { w: e.w, kind: 'edge', i: e.i }, d } }
+    list.forEach((w, k) => !w.thing && w.points.forEach((q, i) => { const d = dist(p, q); if (d <= reach && (!best || d < best.d)) best = { v: { w: k, kind: 'point', i }, d } }))
+    if (!best) for (const e of edgesOf(list)) { const d = dist(p, nearestOn(e, p)); if (d <= reach && (!best || d < (best as { d: number }).d)) best = { v: list[e.w].thing ? { w: e.w, kind: 'all', i: 0 } : { w: e.w, kind: 'edge', i: e.i }, d } }
     return (best as { v: Picked } | null)?.v ?? null
   }
   const edgeOf = (list: Wall[], v: Picked) => { const w = list[v.w]; return { a: w.points[v.i], b: w.points[(v.i + 1) % w.points.length] } }
@@ -169,6 +171,8 @@ export function useRoomEditor({ walls, onChange, scale, settings, setSettings, f
     } else if (kind === 'edge') {
       const a = wall.points[i], b = wall.points[(i + 1) % n], m = across(a, b), c = snapShift(a, b, (p.x - d.from.x) * m.x + (p.y - d.from.y) * m.y, { ...o, walls: d.base })
       s.preview = moveEdge(d.base, w, i, c.d); s.guides = c.guide ? [c.guide] : []
+    } else if (wall.thing) {
+      s.preview = moveWall(d.base, w, snapThing(d.base, w, { x: p.x - d.from.x, y: p.y - d.from.y }, o))
     } else {
       const g = o.grid, r = (v: number) => (g ? Math.round(v / g) * g : v)
       s.preview = moveWall(d.base, w, { x: r(p.x - d.from.x), y: r(p.y - d.from.y) })
@@ -238,7 +242,8 @@ export function useRoomEditor({ walls, onChange, scale, settings, setSettings, f
       {s.tool === 'edit' && s.hover && !s.drag && shown[s.hover.w] && s.hover.kind === 'edge' && s.hover.i < edgeCount(shown[s.hover.w]) && line(edgeOf(shown, s.hover).a, edgeOf(shown, s.hover).b, 'h', '#7fb0f5', 4)}
       {target && edgesOf(shown).filter(e => e.w === target.w && (target.kind === 'all' || (target.kind === 'edge' && e.i === target.i))).map(e => line(e.a, e.b, `p${e.i}`, BLUE, 4))}
       {s.guides.concat(s.tool === 'edit' ? [] : c?.guides ?? []).map(([a, b], i) => line(a, b, `g${i}`, AMBER, 1.5, dash))}
-      {shown.flatMap((w, k) => w.points.map((q, i) => {
+      {s.tool === 'edit' && !s.drag && s.hover?.kind === 'all' && shown[s.hover.w] && edgesOf([shown[s.hover.w]]).map(e => line(e.a, e.b, `o${e.i}`, '#7fb0f5', 4))}
+      {shown.flatMap((w, k) => w.thing ? [] : w.points.map((q, i) => {
         const on = target?.w === k && target.kind === 'point' && target.i === i, hot = s.hover?.w === k && s.hover.kind === 'point' && s.hover.i === i, r = (on || hot ? 6 : 4) * u
         return <rect key={`${k}-${i}`} className="corner" x={q.x - r} y={q.y - r} width={2 * r} height={2 * r} fill={on ? BLUE : '#fff'} stroke={BLUE} strokeWidth={1.8 * u} />
       }))}
@@ -263,7 +268,7 @@ export function useRoomEditor({ walls, onChange, scale, settings, setSettings, f
 
   return {
     tool: s.tool, setTool, shown, picked, drafting: s.draft.length > 0, canClose: s.tool === 'line' && s.draft.length > 2, canUndo: s.draft.length > 0 || s.past.length > 0, canRedo: s.future.length > 0,
-    typed: s.typed, setTyped: v => { s.typed = v; aim(); draw() }, enter, finish, cancel, undo, redo: () => travel(false), erase, change,
+    typed: s.typed, setTyped: v => { s.typed = v; aim(); draw() }, enter, finish, cancel, undo, redo: () => travel(false), erase, change, select: v => { leave(); s.tool = 'edit'; s.picked = v; s.hover = null; draw() },
     prompt: s.tool === 'edit' ? t.askEdit : s.tool === 'rect' ? (s.draft.length ? t.askRect2 : t.askRect1) : s.draft.length ? t.askNext : t.askFirst,
     reset: () => { S.current = fresh(walls.length ? 'edit' : 'line'); draw() },
     rest: () => { drop(); setTool(now.current.length ? 'edit' : 'line') },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react'
 import { CM_PER_STUD, CONSUMES, PIECE_TYPES, TOOLS, type PieceType, type Tool } from './core/catalog'
 import { missing, owned, total, used } from './core/budget'
-import { GRACE, compareClosed, isGood, joinableEnds } from './core/close'
+import { compareClosed, graceFor, isGood, joinableEnds } from './core/close'
 import { closeWithFlex } from './core/flex'
 import { ASPECTS, MAX_RATINGS, explain, type Aspect, type Marks, learn, pickTheme } from './core/taste'
 import type { GenerateResult } from './core/generate'
@@ -14,6 +14,7 @@ import {
 import { freeSpot } from './core/paste'
 import { findSections, type SectionKind } from './core/sections'
 import { outlineOf } from './core/room'
+import { fromHash, isShared, toCompact, toHash } from './core/share'
 import { MODES, SHAPES, load, newDoc, parseDoc, save, type Doc, type Generated, type Saved } from './core/storage'
 import { DICTS, LANGS, DEFAULT_LANG, fill, type Lang } from './i18n'
 import { Canvas, SNAP_RADIUS, fitView, zoomAt, type View } from './ui/Canvas'
@@ -181,8 +182,8 @@ export function App() {
         const r = all.filter(x => x !== null).sort(compareClosed)[0]
         if (!r) return say(t.closeFail)
         commit({ pieces: r.pieces, active: r.active })
-        say([fill(t.closeAllDone, { j: r.joined, n: r.added }), r.left > 0 && fill(t.closeLeft, { n: r.left }), !r.withinStock && mode !== 'budget' && t.closeStock, !r.withinTable && t.closeTable].filter(Boolean).join(' '))
-      }, r => (!r ? Infinity : r.final ? 0 : isGood(r) ? GRACE : Infinity))
+        say([fill(t.closeAllDone, { j: r.joined, n: r.added }), r.left > 0 && fill(t.closeLeft, { n: r.left }), r.apart > 0 && t.closeApart, !r.withinStock && mode !== 'budget' && t.closeStock, !r.withinTable && t.closeTable].filter(Boolean).join(' '))
+      }, r => (!r ? Infinity : r.final ? 0 : isGood(r) ? graceFor(r) : Infinity))
     }
     runJob('close', [[{ pieces, active: act }, options, 5000]], ([r]) => {
       if (!r) return say(t.closeFail)
@@ -285,7 +286,7 @@ export function App() {
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {})
   onKey.current = e => {
     const el = e.target as HTMLElement
-    if (printing) return
+    if (printing || link) return
     if (el.closest?.('input:not([type=checkbox]):not([type=range]), select, textarea') || e.altKey) return
     // e.key, not e.code: German keyboards swap Y and Z.
     const k = e.key.toLowerCase()
@@ -412,6 +413,37 @@ export function App() {
     if (d) openDoc({ ...d, name: d.name || t.untitled }); else say(t.importError)
   }
 
+  const [link, setLink] = useState<string | null>(null)
+  const copyText = async (text: string, done: string) => {
+    try { await navigator.clipboard.writeText(text); say(done) } catch { setLink(text) } // not allowed: show it, to copy by hand
+  }
+  const share = async () => {
+    try { await copyText(location.href.split('#')[0] + await toHash(doc), t.linkCopied) } catch { say(t.linkFail) }
+  }
+  /** A link with a layout opens it next to the user's own ones. */
+  const openLink = useRef(() => {})
+  openLink.current = () => {
+    const { hash } = location
+    if (!isShared(hash)) return
+    // At once, so that reloading the page does not add it again.
+    window.history.replaceState(null, '', location.pathname + location.search)
+    void fromHash(hash).then(d => {
+      if (!d) return say(t.linkBad)
+      setTab('count')
+      const same = latest.current.docs.find(x => toCompact(x) === toCompact(d))
+      if (same) switchDoc(same.id); else openDoc({ ...d, name: d.name || t.untitled })
+      say(t.linkOpened)
+    })
+  }
+  const latest = useRef(data)
+  latest.current = data
+  useEffect(() => {
+    const f = () => openLink.current()
+    f()
+    window.addEventListener('hashchange', f)
+    return () => window.removeEventListener('hashchange', f)
+  }, [])
+
   // ---- Status ----
   const b = layoutBounds(pieces)
   const metres = useMemo(() => pieces.reduce((n, p) =>
@@ -441,6 +473,7 @@ export function App() {
         <div className="group end">
           <button className="btn" onClick={() => fileRef.current!.click()}>{t.import}</button>
           <button className="btn" onClick={() => download(new Blob([JSON.stringify({ name: doc.name, table: doc.table, room: doc.room, inRoom: doc.inRoom, pieces }, null, 1)], { type: 'application/json' }), fileName(doc.name) + '.json')}>{t.export}</button>
+          <button className="btn" disabled={!pieces.length && !doc.room.length} title={t.shareHint} onClick={() => void share()}>{t.share}</button>
           <button className="btn" disabled={!pieces.length} onClick={() => exportImage({ ...doc, table }, need, t, data.settings.sections ? sections : null, data.settings.counts, format).catch(() => say(t.imageError))}>{t.image}</button>
           <button className="btn" disabled={!pieces.length} onClick={openPrint}>{t.print}</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { void importFile(e.target.files?.[0]); e.target.value = '' }} />
@@ -575,7 +608,7 @@ export function App() {
         {pieces.length > 0 && !editing && <div className="bar status">
           <span className={conn.open.length ? '' : 'good'}>{conn.open.length ? `${t.openEnds}: ${conn.open.length}` : t.closed}</span>
           {overlaps.size > 0 && <span className="bad">{t.overlaps}: {overlaps.size}</span>}
-          {outside.size > 0 && <span className="bad">{doc.inRoom ? t.outsideRoom : t.outside}: {outside.size}</span>}
+          {outside.size > 0 && <span className="bad">{doc.inRoom ? (doc.room.some(w => w.thing) ? t.outsideOrThing : t.outsideRoom) : t.outside}: {outside.size}</span>}
           {b && <span>{t.size}: {nf.format((b.x1 - b.x0) * CM_PER_STUD)} × {nf.format((b.y1 - b.y0) * CM_PER_STUD)} cm</span>}
           <span>{t.track}: {nf.format(metres)} m</span>
         </div>}
@@ -587,8 +620,11 @@ export function App() {
           onFit={() => setTimeout(() => fitRef.current())} onCentre={() => { const ps = centreOn(pieces, table); if (ps.length) commit({ pieces: ps, active: act, generated: doc.generated }) }} />}
         setInventory={inventory => setData(d => ({ ...d, inventory }))} setSettings={settings => setData(d => ({ ...d, settings }))}
         ratings={data.ratings.length} onForget={() => { if (confirm(t.confirmForget)) setData(d => ({ ...d, ratings: [] })) }}
-        setTable={tb => setDoc({ table: tb })}
+        setTable={tb => setDoc({ table: tb })} onCopy={text => void copyText(text, t.listCopied)}
         onCentre={() => { const ps = centreOn(pieces, table); if (ps.length) commit({ pieces: ps, active: act, generated: doc.generated }); fit(ps) }} />
+      {link && <div className="link-box" role="dialog" aria-label={t.copyByHand} onKeyDown={e => { if (e.key === 'Escape') setLink(null) }}>
+        <p>{t.copyByHand}</p><textarea readOnly autoFocus value={link} rows={6} onFocus={e => e.target.select()} /><button className="btn" onClick={() => setLink(null)}>{t.close}</button>
+      </div>}
       {printing && <PrintDialog sections={sections} counts={data.settings.counts} doc={{ ...doc, table }} need={need} t={t} lang={lang} onClose={() => setPrinting(false)} onError={() => say(t.imageError)} />}
     </div>
   )

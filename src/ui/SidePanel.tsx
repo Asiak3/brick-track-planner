@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { PIECE_TYPES, SETS, type Counts } from '../core/catalog'
-import { suggestPacks, total, type Inventory } from '../core/budget'
+import { RETIRED, suggestOldPacks, suggestPacks, total, type Inventory } from '../core/budget'
 import type { Table } from '../core/layout'
 import { TABLE_MAX, TABLE_MIN, type Settings } from '../core/storage'
 import { fill, type Dict } from '../i18n'
@@ -32,6 +32,7 @@ interface Props {
   ratings: number; onForget: () => void
   settings: Settings; setSettings: (s: Settings) => void
   table: Table; setTable: (t: Table) => void; onCentre: () => void
+  onCopy: (text: string) => void
   tab: Tab; setTab: (t: Tab) => void
   inRoom: boolean; setInRoom: (on: boolean) => void; /** Tools for the walls. */ room: ReactNode
 }
@@ -103,12 +104,17 @@ export function SidePanel(p: Props) {
   )
 }
 
-function Count({ t, need, have, miss, settings, setSettings }: Props) {
+/** LEGO's own page while a set is sold, else the second-hand market. */
+const shopLink = (id: string) => (RETIRED.includes(id) ? `https://www.bricklink.com/v2/catalog/catalogitem.page?S=${id}-1` : `https://www.lego.com/product/${id}`)
+
+function Count({ t, need, have, miss, settings, setSettings, onCopy }: Props) {
   const showOwned = settings.mode !== 'budget' || settings.deduct
   const toBuy = showOwned ? miss : need
-  const { packs, spare } = suggestPacks(toBuy)
+  const { packs, spare } = (settings.oldPacks ? suggestOldPacks : suggestPacks)(toBuy)
   const list = Object.entries(packs).filter(([, n]) => n > 0)
   const extra = PIECE_TYPES.filter(k => spare[k] > 0)
+  const name = (id: string) => SETS.find(s => s.id === id)!.name
+  const asText = () => [`${t.packs}:`, ...list.map(([id, n]) => `☐ ${n} × ${id} ${name(id)}${RETIRED.includes(id) ? ` (${t.retired})` : ''} ${shopLink(id)}`), '', `${t.loosePieces}:`, ...PIECE_TYPES.filter(k => toBuy[k]).map(k => `☐ ${toBuy[k]} × ${t.pieces[k]}`)].join('\n')
   return <>
     <p className="hint">{settings.mode === 'stock' ? t.stockHint : settings.mode === 'budget' ? t.budgetHint : t.consumeHint}</p>
     {settings.mode === 'budget' &&
@@ -123,9 +129,11 @@ function Count({ t, need, have, miss, settings, setSettings }: Props) {
     </table>
     <h2>{t.packs}</h2>
     {list.length ? <>
-      <ul className="packs">{list.map(([id, n]) => <li key={id}><b>{n} ×</b> {id} <span>{SETS.find(s => s.id === id)!.name}</span></li>)}</ul>
+      <ul className="packs">{list.map(([id, n]) => <li key={id}><b>{n} ×</b> <a href={shopLink(id)} target="_blank" rel="noreferrer">{id}</a> <span>{name(id)}</span>{RETIRED.includes(id) && <em>{t.retired}</em>}</li>)}</ul>
       {extra.length > 0 && <p className="hint">{t.spare}: {extra.map(k => `${spare[k]} ${t.pieces[k]}`).join(' · ')}</p>}
-      <p className="hint">{t.packsNote}{(packs['4519'] > 0 || packs['7996'] > 0) && ` ${t.packsRetired}`}</p>
+      <label className="check"><input type="checkbox" checked={settings.oldPacks} onChange={e => setSettings({ ...settings, oldPacks: e.target.checked })} />{t.oldPacks}</label>
+      <button className="btn" onClick={() => onCopy(asText())}>{t.copyList}</button>
+      <p className="hint">{settings.oldPacks ? t.packsNoteOld : t.packsNote}{list.some(([id]) => RETIRED.includes(id)) && ` ${t.packsRetired}`}</p>
     </> : <p className="hint">{total(need) ? t.packsNone : t.packsBudgetNone}</p>}
   </>
 }

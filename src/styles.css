@@ -158,3 +158,10 @@ tfoot th, tfoot td { font-weight: 600; border: 0; }
 .aspect > span { font-size: 13px; }
 .aspect .stars button { flex: none; width: 25px; font-size: 21px; }
 .aspect.next { background: #fff6d1; }
+
+.packs em { display: block; font-style: normal; font-size: 11px; color: #8a4b00; }
+.link { border: 0; background: none; padding: 4px 0; color: #1769e0; cursor: pointer; text-align: left; }
+.link[aria-pressed=true] { font-weight: 700; }
+.link-box { position: fixed; z-index: 30; inset: 20% 0 auto; margin: auto; width: min(440px, 92vw); padding: 14px 18px; background: #fff; border-radius: 10px; box-shadow: 0 8px 40px #0006; }
+.link-box textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; font-size: 12px; word-break: break-all; }
+.exact.thing-name input { width: 150px; text-align: left; }

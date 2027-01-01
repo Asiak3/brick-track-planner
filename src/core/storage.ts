@@ -4,7 +4,7 @@ import { ASPECTS, MAX_RATINGS, TRAITS, TYPICAL, type Marks, type Rating, type Tr
 import { THEMES, type Style, type Theme } from './themes'
 import type { Piece } from './geometry'
 import { newId, template, type Table } from './layout'
-import type { Wall } from './room'
+import { THING_POINTS, type Wall } from './room'
 
 /** Kept with an unedited generated circuit, so that it can be rated. */
 export interface Generated { id: string; theme: Theme; traits: Traits }
@@ -16,7 +16,7 @@ export const SHAPES = ['any', ...THEMES] as const
 export type Shape = (typeof SHAPES)[number]
 export const MODES = ['stock', 'budget', 'consume'] as const
 export type Mode = (typeof MODES)[number]
-export interface Settings { tolerance: number; flexLimit: number; mode: Mode; deduct: boolean; autoFlex: boolean; style: Style; shape: Shape; useTaste: boolean; /** Show runs of equal pieces with their count. */ sections: boolean; /** Number of pieces on each run. */ counts: boolean; room: RoomSettings }
+export interface Settings { tolerance: number; flexLimit: number; mode: Mode; deduct: boolean; autoFlex: boolean; style: Style; shape: Shape; useTaste: boolean; /** Show runs of equal pieces with their count. */ sections: boolean; /** Number of pieces on each run. */ counts: boolean; /** Also suggest older track packs, second-hand. */ oldPacks: boolean; room: RoomSettings }
 export interface Saved { docs: Doc[]; current: string; inventory: Inventory; settings: Settings; lang: string | null; ratings: Rating[] }
 
 const KEY = 'brick-track-planner:v1'
@@ -36,6 +36,8 @@ function parseRoom(raw: unknown): Wall[] {
     const w = rec(item), list = Array.isArray(w.points) ? w.points : []
     const points = list.slice(0, left).map(rec).filter(p => [p.x, p.y].every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5)).map(p => ({ x: p.x as number, y: p.y as number }))
     left -= points.length
+    const thing = (['box', 'round'] as const).find(k => k === w.thing && points.length === THING_POINTS[k])
+    if (thing) return [{ points, closed: true, thing, ...(typeof w.name === 'string' && w.name ? { name: w.name.slice(0, 40) } : {}) }]
     return points.length > 1 ? [{ points, closed: w.closed === true && points.length > 2 }] : []
   })
 }
@@ -85,7 +87,7 @@ export function load(untitled: string): Saved {
     docs, current: docs.some(d => d.id === raw.current) ? String(raw.current) : docs[0].id, inventory,
     settings: {
       tolerance: num(s.tolerance, 1, 0.1, 2), flexLimit: num(s.flexLimit, 8, 0, 20),
-      mode: MODES.find(m => m === s.mode) ?? 'stock', deduct: s.deduct !== false, autoFlex: s.autoFlex !== false, style: s.style === 'most' ? 'most' : 'pretty', shape: SHAPES.find(x => x === s.shape) ?? 'any', useTaste: s.useTaste !== false, sections: s.sections !== false, counts: s.counts !== false,
+      mode: MODES.find(m => m === s.mode) ?? 'stock', deduct: s.deduct !== false, autoFlex: s.autoFlex !== false, style: s.style === 'most' ? 'most' : 'pretty', shape: SHAPES.find(x => x === s.shape) ?? 'any', useTaste: s.useTaste !== false, sections: s.sections !== false, counts: s.counts !== false, oldPacks: s.oldPacks === true,
       room: { angle: num(rec(s.room).angle, 45, 0, 90), grid: num(rec(s.room).grid, 5, 0, 100), objects: rec(s.room).objects !== false },
     },
     ratings: (Array.isArray(raw.ratings) ? raw.ratings : []).flatMap(x => {

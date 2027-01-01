@@ -3,7 +3,8 @@
 import { CM_PER_STUD } from './catalog'
 import { boundsOf, centreLines, dist, toWorld, type Box, type Piece, type Pt, type Quad } from './geometry'
 
-export interface Wall { points: Pt[]; closed: boolean }
+/** With `thing` it is no wall but something standing on the floor, which keeps its simple form. */
+export interface Wall { points: Pt[]; closed: boolean; thing?: 'box' | 'round'; name?: string }
 export interface Edge { a: Pt; b: Pt; w: number; i: number }
 const RAD = Math.PI / 180
 export const cm = (studs: number) => studs * CM_PER_STUD
@@ -23,10 +24,10 @@ export const cornerAngle = (a: Pt, corner: Pt, b: Pt) => { const d = Math.abs(an
 
 export function outlineOf(walls: Wall[]): Wall | null {
   let best: Wall | null = null
-  for (const w of walls) if (w.closed && w.points.length > 2 && (!best || Math.abs(signedArea(w.points)) > Math.abs(signedArea(best.points)))) best = w
+  for (const w of walls) if (w.closed && !w.thing && w.points.length > 2 && (!best || Math.abs(signedArea(w.points)) > Math.abs(signedArea(best.points)))) best = w
   return best
 }
-const within = (p: Pt, poly: Pt[]) => {
+export const within = (p: Pt, poly: Pt[]) => {
   let inside = false
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i], b = poly[j]
@@ -197,6 +198,37 @@ export function joinWalls(walls: Wall[], reach = 0.05): Wall[] {
   return list
 }
 export const rectangle = (a: Pt, b: Pt): Wall => ({ points: [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }], closed: true })
+
+// ---- Things on the floor -------------------------------------------------
+
+/** Corners of each form; a round one is close enough to a circle with 24. */
+export const THING_POINTS = { box: 4, round: 24 } as const
+export interface Thing { kind: 'box' | 'round'; /** Middle. */ at: Pt; /** Studs. */ w: number; h: number; /** Degrees, anticlockwise. */ angle: number; name?: string }
+export function makeThing({ kind, at, w, h, angle, name }: Thing): Wall {
+  const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), n = THING_POINTS.round
+  const local = kind === 'box' ? [[-w, -h], [w, -h], [w, h], [-w, h]] : Array.from({ length: n }, (_, i) => [w * Math.cos((2 * Math.PI * i) / n), h * Math.sin((2 * Math.PI * i) / n)])
+  return { points: local.map(([x, y]) => ({ x: at.x + (x * c + y * s) / 2, y: at.y + (y * c - x * s) / 2 })), closed: true, thing: kind, ...(name ? { name } : {}) }
+}
+export function readThing({ points: p, thing, name }: Wall): Thing {
+  const kind = thing ?? 'box', n = p.length, at = { x: p.reduce((s, q) => s + q.x, 0) / n, y: p.reduce((s, q) => s + q.y, 0) / n }
+  return kind === 'box' ? { kind, at, w: dist(p[0], p[1]), h: dist(p[1], p[2]), angle: angleOf(p[0], p[1]), name } : { kind, at, w: dist(p[12], p[0]), h: dist(p[18], p[6]), angle: angleOf(p[12], p[0]), name }
+}
+/** A free place for a new thing, as central as possible; else the middle of the room. */
+export function placeForThing(walls: Wall[], w: number, h: number): Pt {
+  const f = fieldOf(walls), spot = f && findSpot([0, 0, Math.hypot(w, h) / 2], f, null)
+  if (spot) return { x: spot.dx, y: spot.dy }
+  const b = f?.box
+  return b ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } : { x: 0, y: 0 }
+}
+/** Dragging a thing: put its sides against walls and in line with other corners, else move in neat steps. */
+export function snapThing(walls: Wall[], w: number, by: Pt, o: Pick<SnapOptions, 'grid' | 'objects' | 'reach'>): Pt {
+  const b = boundsOf(walls[w].points)!, others = walls.filter((_, k) => k !== w).flatMap(x => x.points)
+  const axis = (sides: number[], to: number[], d: number) => {
+    const near = o.objects ? to.flatMap(v => sides.map(s => v - s)).reduce<number | null>((m, v) => (Math.abs(v - d) <= o.reach && (m === null || Math.abs(v - d) < Math.abs(m - d)) ? v : m), null) : null
+    return near ?? roundTo(d, o.grid)
+  }
+  return { x: axis([b.x0, b.x1], others.map(p => p.x), by.x), y: axis([b.y0, b.y1], others.map(p => p.y), by.y) }
+}
 
 // ---- Typed measures ------------------------------------------------------
 

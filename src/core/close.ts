@@ -187,8 +187,9 @@ export function autoClose(edit: Edit, o: AutoCloseOptions, ms = 2400): AutoClose
 
 // ---- Several ends at once ------------------------------------------------
 
-export interface CloseAllResult extends AutoCloseResult { /** Pairs of ends joined. */ joined: number; /** Ends still open. */ left: number; cost: number; /** Separate circuits; one is best. */ lines: number; /** Nothing noticeably better exists. */ final: boolean }
+export interface CloseAllResult extends AutoCloseResult { /** Pairs of ends joined. */ joined: number; /** Ends still open. */ left: number; cost: number; /** Separate circuits; one is best. */ lines: number; /** More circuits than joining the open ends could make. */ apart: number; /** Pieces more than the theoretical shortest way. */ over: number; /** Nothing noticeably better exists. */ final: boolean }
 type Pair = [OpenPort, OpenPort]
+interface Pairing { pairs: Pair[]; cost: number; /** Separate circuits among those that had open ends. */ groups: number }
 
 /** Open ends that can be joined: a ramp is an end on purpose. */
 export function joinableEnds(pieces: Piece[], conn: Connections): OpenPort[] {
@@ -196,21 +197,17 @@ export function joinableEnds(pieces: Piece[], conn: Connections): OpenPort[] {
   return conn.open.filter(p => !ramps.has(p.id))
 }
 
-/** One connected circuit is worth a detour of this many pieces. */
-const APART = 8
-
-/** Ways to pair up the ends, the least track first. With an odd number, one end stays open. */
-function pairings(edit: Edit, conn: Connections, ends: OpenPort[]): { pairs: Pair[]; cost: number }[] {
+/** Ways to pair up the ends: those that leave the fewest separate circuits first, then the least track. With an odd number, one end stays open. */
+function pairings(edit: Edit, conn: Connections, ends: OpenPort[]): Pairing[] {
   const n = ends.length
   const cost = ends.map(a => ends.map(b => dubins(a.pose, { ...b.pose, h: b.pose.h + 180 }) / PIECE))
   const line = ends.map(e => { const ids = connectedIds(edit.pieces, conn, e.id); return ends.findIndex(x => ids.has(x.id)) })
-  const out = new Map<string, { pairs: Pair[]; cost: number }>()
+  const out = new Map<string, Pairing>()
   const take = (list: [number, number][]) => {
     const group = [...line], join = (a: number, b: number) => { const [x, y] = [group[a], group[b]]; group.forEach((g, i) => { if (g === y) group[i] = x }) }
     list.forEach(([a, b]) => join(a, b))
-    // One connected circuit is worth a detour.
-    const total = list.reduce((s, [a, b]) => s + cost[a][b], 0) + APART * (new Set(group).size - 1)
-    out.set(list.map(p => p.join('-')).sort().join(), { pairs: [...list].sort((p, q) => cost[p[0]][p[1]] - cost[q[0]][q[1]]).map(([a, b]) => [ends[a], ends[b]]), cost: total })
+    const total = list.reduce((s, [a, b]) => s + cost[a][b], 0)
+    out.set(list.map(p => p.join('-')).sort().join(), { pairs: [...list].sort((p, q) => cost[p[0]][p[1]] - cost[q[0]][q[1]]).map(([a, b]) => [ends[a], ends[b]]), cost: total, groups: new Set(group).size })
   }
   if (n <= 8) {
     const walk = (free: number[], list: [number, number][], skipped: boolean) => {
@@ -232,29 +229,42 @@ function pairings(edit: Edit, conn: Connections, ends: OpenPort[]): { pairs: Pai
       take(list)
     }
   }
-  return [...out.values()].sort((a, b) => a.cost - b.cost)
+  return [...out.values()].sort((a, b) => a.groups - b.groups || a.cost - b.cost)
+}
+
+/** Number of separate circuits. */
+function linesOf(pieces: Piece[], conn: Connections): number {
+  const seen = new Set<string>()
+  let n = 0
+  for (const p of pieces) if (!seen.has(p.id)) { n++; connectedIds(pieces, conn, p.id).forEach(id => seen.add(id)) }
+  return n
 }
 
 /** Negative when `a` is the better result. */
 export const compareClosed = (a: CloseAllResult, b: CloseAllResult) =>
-  a.left - b.left || Number(b.withinTable) - Number(a.withinTable) || Number(b.withinStock) - Number(a.withinStock) || a.cost - b.cost
+  a.left - b.left || Number(b.withinTable) - Number(a.withinTable) || Number(b.withinStock) - Number(a.withinStock) || a.lines - b.lines || a.cost - b.cost
 
 /** Pieces per join that a result may be above the theoretical shortest and still end the search. */
 const NEAR_BEST = 0.5
+/** A way this many pieces longer than it could be is worth a longer search. */
+const LONG_WAY = 10
 /** With one good answer in, how long (ms) to wait for the other workers. */
-export const GRACE = 300
-export const isGood = (r: CloseAllResult) => r.left < 2 && r.lines === 1 && r.withinStock && r.withinTable
+export const graceFor = (r: CloseAllResult) => (r.over > LONG_WAY ? 2500 : 700)
+export const isGood = (r: CloseAllResult) => r.left < 2 && !r.apart && r.withinStock && r.withinTable
 
 /**
  * Join all open ends in pairs. Several workers can share the work: number `turn` of `turns` tries
  * every so-many-th pairing. Joins as many as it can; null when none.
  */
-export function closeAll(edit: Edit, o: AutoCloseOptions, turn = 0, turns = 1, ms = 3000): CloseAllResult | null {
+export function closeAll(edit: Edit, o: AutoCloseOptions, turn = 0, turns = 1, ms = 8000): CloseAllResult | null {
   const conn = connect(edit.pieces, o.tolerance), ends = joinableEnds(edit.pieces, conn)
   if (ends.length < 2) return null
   const start = performance.now(), pairsWanted = Math.floor(ends.length / 2), options = pairings(edit, conn, ends)
-  let until = start + ms, share = Math.max(200, ms / (2 * pairsWanted))
-  const shortest = Math.min(...options.map(x => x.cost))
+  let until = start + ms, share = Math.max(200, 1500 / pairsWanted)
+  const fewest = options[0].groups, shortest = Math.min(...options.filter(x => x.groups === fewest).map(x => x.cost))
+  /** Circuits without an end to join stay as they are. */
+  const reached = new Set(ends.flatMap(e => [...connectedIds(edit.pieces, conn, e.id)]))
+  const closedLines = linesOf(edit.pieces.filter(p => !reached.has(p.id)), conn)
   const outBefore = findOutside(edit.pieces, o.table).size
   let best: CloseAllResult | null = null
   /** Joins already looked for: many pairings begin with the same ones. */
@@ -284,26 +294,28 @@ export function closeAll(edit: Edit, o: AutoCloseOptions, turn = 0, turns = 1, m
     })
     if (joined) {
       const after = connect(pieces, o.tolerance), added = pieces.length - edit.pieces.length
-      const seen = new Set<string>()
-      let lines = 0
-      for (const p of pieces) if (!seen.has(p.id)) { lines++; connectedIds(pieces, after, p.id).forEach(id => seen.add(id)) }
+      const lines = linesOf(pieces, after)
       const flex = pieces.slice(edit.pieces.length).filter(p => p.type === 'flex').length
-      const result = { pieces, active: null, added, joined, withinStock, withinTable: findOutside(pieces, o.table).size <= outBefore, left: joinableEnds(pieces, after).length, lines, cost: added - flex + FLEX_COST * flex + APART * (lines - 1), final: false }
+      const result = { pieces, active: null, added, joined, withinStock, withinTable: findOutside(pieces, o.table).size <= outBefore, left: joinableEnds(pieces, after).length, lines, apart: Math.max(0, lines - closedLines - fewest), cost: added - flex + FLEX_COST * flex, over: added - flex + FLEX_COST * flex - shortest, final: false }
       if (!best || compareClosed(result, best) < 0) best = result
     }
     return failed
   }
   // A quick round over the pairings first, then slower ones that look for neater track.
-  for (let round = 0; round < 3; round++, share *= 3) {
-    for (let i = turn; i < options.length && performance.now() < until; i += turns) {
-      const b = best as CloseAllResult | null, complete = b && b.left === ends.length % 2 && b.withinStock && b.withinTable
-      if (complete && options[i].cost >= b.cost) break
+  // With more workers than pairings, the spare ones join in the opposite order.
+  const spare = turn >= options.length
+  for (let round = 0; round < 4; round++, share *= 3) {
+    for (let i = spare ? turn % options.length : turn; i < options.length && performance.now() < until; i += turns) {
+      const b = best as CloseAllResult | null, joinedUp = b && b.left === ends.length % 2 && b.withinTable && !b.apart, complete = joinedUp && b.withinStock
+      // Only the stock falls short, which a longer search seldom changes.
+      if (joinedUp) until = Math.min(until, start + 3000)
+      if (complete && (options[i].groups > fewest || options[i].cost >= b.cost)) break
       if (complete) {
         // As short as any way of joining these ends can be, but for rounding to whole pieces.
         if (b.cost <= shortest + NEAR_BEST * pairsWanted) return { ...b, final: true }
-        until = Math.min(until, performance.now() + Math.max(400, performance.now() - start), start + 0.6 * ms)
+        until = Math.min(until, performance.now() + Math.max(400, performance.now() - start), start + (b.over > LONG_WAY ? 4500 : 1800))
       }
-      const { pairs } = options[i], failed = attempt(pairs, true)
+      const pairs = spare ? [...options[i].pairs].reverse() : options[i].pairs, failed = attempt(pairs, true)
       // What was laid first may have blocked the rest: give the others the first choice.
       if (failed.length && performance.now() < until) attempt([...failed, ...pairs.filter(p => !failed.includes(p))], false)
     }
