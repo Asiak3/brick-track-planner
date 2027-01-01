@@ -5,6 +5,11 @@ export const CM_PER_STUD = 0.8
 export const CURVE_RADIUS = 40
 export const CURVE_ANGLE = 22.5
 export const FLEX_LENGTH = 4
+/**
+ * Largest bend of one flex segment in degrees: 4 studs on the radius of a curve (4 / 40 rad). LEGO gives no
+ * figure; macfreek.nl (5.73°), trackplanner.io (5.625°) and transponderings.blog agree on a radius of 40 studs.
+ */
+export const FLEX_BEND = 5.7
 /** Sleeper half-width: every track is 8 studs wide. */
 export const HALF_WIDTH = 4
 

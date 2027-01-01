@@ -8,7 +8,7 @@ import type { GenerateResult } from './core/generate'
 import type { Jobs } from './core/jobs.worker'
 import { attach, centreLines, dist, layoutBounds, localPorts, transform, worldPorts, type Piece, type Pt } from './core/geometry'
 import {
-  centreOn, connect, findOutside, findOverlaps, flip, newId, place, placeBox, remove, samePort, setBend, snap, tableStuds, template, validActive,
+  centreOn, connect, findOutside, findOverlaps, findTooBent, flip, newId, place, placeBox, remove, samePort, setBend, snap, tableStuds, template, validActive,
   TEMPLATES, type Edit, type PortRef, type Table,
 } from './core/layout'
 import { freeSpot } from './core/paste'
@@ -89,6 +89,8 @@ export function App() {
   const act = validActive(active, conn)
   const overlaps = useMemo(() => findOverlaps(pieces, conn), [pieces, conn])
   const outside = useMemo(() => findOutside(pieces, table), [pieces, table])
+  const tooBent = useMemo(() => findTooBent(pieces, flexLimit), [pieces, flexLimit])
+  const wrong = useMemo(() => new Set([...outside, ...tooBent]), [outside, tooBent])
   const need = useMemo(() => used(pieces), [pieces])
   const sections = useMemo(() => findSections(pieces, conn), [pieces, conn])
   const inSections = (k: SectionKind) => sections.reduce((n, s) => n + (s.kind === k ? s.pieces.length : 0), 0)
@@ -548,7 +550,7 @@ export function App() {
 
       <main onPointerMove={e => { mouse.current = { clientX: e.clientX, clientY: e.clientY } }} onPointerLeave={() => { mouse.current = null }}>
         <Canvas svgRef={svgRef} view={view} setView={setView} pieces={pieces} table={table} conn={conn} active={act} selection={selection}
-          overlaps={overlaps} outside={outside} tolerance={tolerance} ghost={ghost} sections={data.settings.sections ? sections : null} counts={data.settings.counts} t={t}
+          overlaps={overlaps} wrong={wrong} tolerance={tolerance} ghost={ghost} sections={data.settings.sections ? sections : null} counts={data.settings.counts} t={t}
           onSelect={setSelection} onActive={a => { setActive(a); setSelection([]) }}
           onMove={movePieces} onTable={resizeTable} editor={editing ? ed : null} format={format} />
         {!pieces.length && !ghost && !editing && <div className="empty"><b>{t.emptyTitle}</b><span>{t.emptyText}</span></div>}
@@ -609,6 +611,7 @@ export function App() {
           <span className={conn.open.length ? '' : 'good'}>{conn.open.length ? `${t.openEnds}: ${conn.open.length}` : t.closed}</span>
           {overlaps.size > 0 && <span className="bad">{t.overlaps}: {overlaps.size}</span>}
           {outside.size > 0 && <span className="bad">{doc.inRoom ? (doc.room.some(w => w.thing) ? t.outsideOrThing : t.outsideRoom) : t.outside}: {outside.size}</span>}
+          {tooBent.length > 0 && <span className="bad" title={t.tooBentHint}>{t.tooBent}: {tooBent.length}</span>}
           {b && <span>{t.size}: {nf.format((b.x1 - b.x0) * CM_PER_STUD)} × {nf.format((b.y1 - b.y0) * CM_PER_STUD)} cm</span>}
           <span>{t.track}: {nf.format(metres)} m</span>
         </div>}

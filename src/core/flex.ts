@@ -3,6 +3,8 @@ import { attach, dist, flexAt, norm, rotate, worldPorts, localPorts, type Piece,
 import { connect, connectedIds, findOutside, findOverlaps, newId, portKey, type Table, type Connections, type Edit, type OpenPort, type PortRef } from './layout'
 
 const RAD = Math.PI / 180
+/** Widest gap (studs) that counts as a good fit. */
+const TIGHT = 0.5
 /** Studs of error that one radian of heading error is worth while solving. */
 const HEADING_WEIGHT = 12
 
@@ -27,8 +29,10 @@ function moves(links: Link[], bends: number[]): Move[] {
   })
 }
 
+interface Bent { bends: number[]; /** Whether the fit is good, not just within the slack. */ tight: boolean }
+
 /** Bends (within ±limit) that bring `end` onto `goal`: damped least squares with a pull towards straight. */
-function solve(links: Link[], end: Pose, goal: Pose, limit: number, tolerance: number): number[] | null {
+function solve(links: Link[], end: Pose, goal: Pose, limit: number, gap: number): Bent | null {
   const n = links.length
   // What lies between one link and the next is rigid: its extent, seen along the way out of the link.
   const gaps = links.map((l, i) => {
@@ -83,7 +87,7 @@ function solve(links: Link[], end: Pose, goal: Pose, limit: number, tolerance: n
       links.map((_, i) => (i < n / 4 || i >= (3 * n) / 4 ? s : -s) * half),
     ]),
   ]
-  let best: { bends: number[]; peak: number } | null = null
+  let best: (Bent & { peak: number }) | null = null
   for (const start of starts) {
     let b = start, e = error(b), damp = 1e-3
     for (let it = 0; it < 80; it++) {
@@ -111,11 +115,12 @@ function solve(links: Link[], end: Pose, goal: Pose, limit: number, tolerance: n
       b = next; e = f
       if (longest < 1e-3) break
     }
-    if (Math.hypot(e[0], e[1]) > Math.min(tolerance, 0.5) || Math.abs(e[2]) > 1 * RAD * HEADING_WEIGHT) continue
+    if (Math.hypot(e[0], e[1]) > gap || Math.abs(e[2]) > 1 * RAD * HEADING_WEIGHT) continue
     const peak = Math.max(...b.map(Math.abs))
-    if (!best || peak < best.peak - 0.01) best = { bends: b, peak }
+    const tight = Math.hypot(e[0], e[1]) <= TIGHT
+    if (!best || (tight === best.tight ? peak < best.peak - 0.01 : tight)) best = { bends: b, peak, tight }
   }
-  return best?.bends ?? null
+  return best
 }
 
 function solve3(A: number[][], y: number[]): number[] | null {
@@ -126,7 +131,7 @@ function solve3(A: number[][], y: number[]): number[] | null {
 }
 
 /** Bends for `n` new flex segments in a row that lead from one pose to another, or null. */
-export function bendBetween(from: Pose, to: Pose, n: number, limit: number, tolerance: number): number[] | null {
+export function bendBetween(from: Pose, to: Pose, n: number, limit: number, tolerance: number): Bent | null {
   const links: Link[] = Array.from({ length: n }, (_, i) => {
     const at = (k: number): Pose => { const r = rotate({ x: 4 * k, y: 0 }, from.h); return { x: from.x + r.x, y: from.y + r.y, h: from.h } }
     return { id: '', entry: 0, from: at(i), to: at(i + 1), bend: 0 }
@@ -162,7 +167,7 @@ function flexTail(pieces: Piece[], conn: Connections, a: PortRef): PortRef[] {
 }
 
 /** Bend existing flex so that open end `a` meets open end `b`. */
-function closeEnds(pieces: Piece[], conn: Connections, a: OpenPort, b: OpenPort, limit: number, tolerance: number): Piece[] | null {
+function closeEnds(pieces: Piece[], conn: Connections, a: OpenPort, b: OpenPort, limit: number, tolerance: number, gap: number): Piece[] | null {
   const byId = new Map(pieces.map(p => [p.id, p]))
   const links: Link[] = [], behind: Set<string>[] = []
   for (const r of route(pieces, conn, a, b) ?? flexTail(pieces, conn, a)) {
@@ -180,7 +185,7 @@ function closeEnds(pieces: Piece[], conn: Connections, a: OpenPort, b: OpenPort,
   }
   // Three unknowns (x, y, heading) need three segments.
   if (links.length < 3) return null
-  const bends = solve(links, a.pose, { ...b.pose, h: b.pose.h + 180 }, limit, tolerance)
+  const bends = solve(links, a.pose, { ...b.pose, h: b.pose.h + 180 }, limit, gap)?.bends
   if (!bends) return null
   const ms = moves(links, bends), index = new Map(links.map((l, i) => [l.id, i]))
   const out = pieces.map(p => {
@@ -222,8 +227,15 @@ function worse(before: Piece[], after: Piece[], tolerance: number, table?: Table
   return [...findOutside(after, table)].some(id => !out.has(id))
 }
 
-/** Close the active end by bending flex track. Null when no solution exists. */
+/**
+ * Close the active end by bending flex track. Null when no solution exists. A good fit comes first;
+ * failing that, the joint slack is used: 16 segments for a quarter circle are 1 stud too long.
+ */
 export function closeWithFlex(edit: Edit, o: CloseOptions): (Edit & { added: number }) | null {
+  return bendShut(edit, o, Math.min(o.tolerance, TIGHT)) ?? (o.tolerance > TIGHT ? bendShut(edit, o, o.tolerance) : null)
+}
+
+function bendShut(edit: Edit, o: CloseOptions, gap: number): (Edit & { added: number }) | null {
   let pieces = edit.pieces, active = edit.active
   if (!active || o.limit <= 0) return null
   const within = o.within ?? Infinity
@@ -245,7 +257,7 @@ export function closeWithFlex(edit: Edit, o: CloseOptions): (Edit & { added: num
     for (const { p } of near) {
       // Two separate lines: either one may have the flex that does the bending.
       const done = [[a, p], ...(route(pieces, conn, a, p) ? [] : [[p, a]])]
-        .map(([x, y]) => closeEnds(pieces, conn, x, y, o.limit, o.tolerance))
+        .map(([x, y]) => closeEnds(pieces, conn, x, y, o.limit, o.tolerance, gap))
         .find(r => r && !worse(edit.pieces, r, o.tolerance, o.table))
       if (done) return { pieces: done, active: null, added }
     }

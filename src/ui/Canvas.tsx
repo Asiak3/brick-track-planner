@@ -40,7 +40,7 @@ interface Props {
   svgRef: RefObject<SVGSVGElement | null>
   view: View; setView: (f: (v: View) => View) => void
   pieces: Piece[]; table: Table; conn: Connections; active: PortRef | null; selection: string[]
-  overlaps: Set<string>; outside: Set<string>; tolerance: number
+  overlaps: Set<string>; /** Off the table, on an obstacle or bent too far. */ wrong: Set<string>; tolerance: number
   ghost: { piece: Piece; at: Pt | null } | null; sections: Section[] | null; counts: boolean
   /** Set while the room is being drawn: the left button then works on walls, not on track. */
   editor: RoomEditor | null; format: (n: number) => string
@@ -256,7 +256,7 @@ export function Canvas(p: Props) {
         {shown.map(q => (
           <g key={q.id} className="piece" data-piece={q.type} opacity={moving?.ids.includes(q.id) ? 0.75 : 1}
             onPointerDown={e => down(e, q)}>
-            <PieceShape piece={q} tint={sel.has(q.id) ? '#1769e0' : !moving && (p.overlaps.has(q.id) || p.outside.has(q.id)) ? '#e02d1b' : undefined} />
+            <PieceShape piece={q} tint={sel.has(q.id) ? '#1769e0' : !moving && (p.overlaps.has(q.id) || p.wrong.has(q.id)) ? '#e02d1b' : undefined} />
           </g>
         ))}
         <JointLines pieces={shown} />

@@ -118,13 +118,13 @@ describe('track in a room', () => {
   it('generates and closes circuits inside any shape', () => {
     const have = { ...emptyCounts(), straight: 24, curve: 24, switchL: 1, switchR: 1, flex: 8 }
     for (const [style, seed] of [['pretty', 1], ['most', 2]] as const) {
-      const r = generate({ taste: null, style, theme: 'free', have, table: room, flexLimit: 8, ms: 1200, seed })
+      const r = generate({ taste: null, style, theme: 'free', have, table: room, flexLimit: 5.7, ms: 1200, seed })
       expect(r.closed).toBe(true)
       expect(findOutside(r.pieces, room).size).toBe(0)
       expect(findOverlaps(r.pieces, connect(r.pieces, 0.25)).size).toBe(0)
     }
     // The gap must be closed around the inner corner of the L.
-    const oval = template('oval', room).pieces, open = oval.filter((_, i) => i > 3), r = closeAll({ pieces: open, active: null }, { limit: 8, tolerance: 1, table: room, stock: { ...emptyCounts(), straight: 50, curve: 50, flex: 20 } })!
+    const oval = template('oval', room).pieces, open = oval.filter((_, i) => i > 3), r = closeAll({ pieces: open, active: null }, { limit: 5.7, tolerance: 1, table: room, stock: { ...emptyCounts(), straight: 50, curve: 50, flex: 20 } })!
     expect(r).toMatchObject({ left: 0, withinTable: true })
     expect(findOutside(r.pieces, room).size).toBe(0)
   })

@@ -50,7 +50,7 @@ describe('circuits avoid things', () => {
   const couch = makeThing({ kind: 'box', at: { x: studs(150), y: studs(110) }, w: studs(140), h: studs(60), angle: 0 })
   it.each([['a column', [column]], ['a large couch', [couch]], ['two things', [column, makeThing({ kind: 'box', at: { x: studs(40), y: studs(40) }, w: studs(80), h: studs(80), angle: 0 })]]])('generated round %s', (_, things) => {
     for (const seed of [1, 2]) {
-      const table = room(floor, ...things), r = generate({ taste: null, style: 'pretty', theme: 'free', have, table, flexLimit: 8, ms: 1200, seed }), c = connect(r.pieces, 0.25)
+      const table = room(floor, ...things), r = generate({ taste: null, style: 'pretty', theme: 'free', have, table, flexLimit: 5.7, ms: 1200, seed }), c = connect(r.pieces, 0.25)
       expect(r.closed).toBe(true)
       expect(r.pieces.length).toBeGreaterThan(20)
       expect(findOutside(r.pieces, table).size + findOverlaps(r.pieces, c).size).toBe(0)
@@ -59,7 +59,7 @@ describe('circuits avoid things', () => {
   it('closed round them', () => {
     const line = (x: number, y: number) => [0, 1, 2, 3].map(i => ({ id: `${y}-${i}`, type: 'straight' as const, x: x + 16 * i, y, a: 0 }))
     const pieces = [...line(150, 100), ...line(150, 180)], stock = { ...emptyCounts(), straight: 60, curve: 60, flex: 40 }
-    const table = room(floor, makeThing({ kind: 'box', at: { x: 262, y: 140 }, w: 30, h: 30, angle: 0 })), r = closeAll({ pieces, active: null }, { limit: 8, tolerance: 1, table, stock })!
+    const table = room(floor, makeThing({ kind: 'box', at: { x: 262, y: 140 }, w: 30, h: 30, angle: 0 })), r = closeAll({ pieces, active: null }, { limit: 5.7, tolerance: 1, table, stock })!
     expect(r).toMatchObject({ left: 0, lines: 1, apart: 0, withinTable: true })
     expect(findOutside(r.pieces, table).size).toBe(0)
   }, 20000)
@@ -68,7 +68,7 @@ describe('circuits avoid things', () => {
 it('a circuit that was closed before does not count as a failure to join', () => {
   const line = (y: number) => [0, 1, 2, 3].map(i => ({ id: `${y}-${i}`, type: 'straight' as const, x: 150 + 16 * i, y, a: 0 })), t = { enabled: true, w: 400, h: 600 }
   const pieces = [...line(100), ...line(180), ...transform(template('oval', t).pieces, { x: 0, y: 0 }, { x: 0, y: 200 }, 0)], t0 = performance.now()
-  const r = closeAll({ pieces, active: null }, { limit: 8, tolerance: 1, table: t, stock: { ...emptyCounts(), straight: 60, curve: 60, flex: 40 } })!
+  const r = closeAll({ pieces, active: null }, { limit: 5.7, tolerance: 1, table: t, stock: { ...emptyCounts(), straight: 60, curve: 60, flex: 40 } })!
   expect(r).toMatchObject({ left: 0, lines: 2, apart: 0 })
   expect(performance.now() - t0).toBeLessThan(4000)
 }, 20000)

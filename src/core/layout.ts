@@ -207,6 +207,9 @@ export function findOverlaps(pieces: Piece[], conn: Connections): Set<string> {
   return bad
 }
 
+/** Flex that is bent further than the real track allows. */
+export const findTooBent = (pieces: Piece[], limit: number) => pieces.filter(p => p.type === 'flex' && Math.abs(p.bend ?? 0) > limit + 0.05).map(p => p.id)
+
 export const tableStuds = (t: Table) => ({ w: t.w / 0.8, h: t.h / 0.8 })
 
 /** Extent of the table or room in studs; null when there is no limit. */

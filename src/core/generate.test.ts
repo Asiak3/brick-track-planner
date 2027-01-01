@@ -7,7 +7,7 @@ import { connect, connectedIds, findOutside, findOverlaps } from './layout'
 const sets = (o: Record<string, number>) => SETS.reduce((c, s) => add(c, s.parts, o[s.id] ?? 0), emptyCounts())
 const table = { enabled: true, w: 240, h: 180 }
 const check = (have: Counts, seed: number, tb = table, ms = 1500, style: Style = 'most', theme: Theme = 'free') => {
-  const r = generate({ taste: null, style, theme, have, table: tb, flexLimit: 8, ms, seed })
+  const r = generate({ taste: null, style, theme, have, table: tb, flexLimit: 5.7, ms, seed })
   const conn = connect(r.pieces, 0.25)
   expect(findOverlaps(r.pieces, conn).size).toBe(0)
   expect(findOutside(r.pieces, tb).size).toBe(0)

@@ -4,17 +4,17 @@ import { closeWithFlex } from './flex'
 import { transform } from './geometry'
 import { connect, findOutside, findOverlaps, place, type Edit } from './layout'
 
-const T = 0.5
+const T = 1 // the app's default
 const run = (keys: string, edit: Edit = { pieces: [], active: null }) => {
   for (const k of keys) edit = place(edit, TOOLS.find(t => t.key === k)!, T, { x: 0, y: 0 })!
   return edit
 }
-const o = { limit: 8, tolerance: T }
+const o = { limit: 5.7, tolerance: T }
 const closed = (e: Edit | null) => {
   expect(e).not.toBeNull()
   const c = connect(e!.pieces, T)
-  expect(Math.max(...c.joints.map(j => j.gap))).toBeLessThan(0.5)
-  for (const p of e!.pieces) expect(Math.abs(p.bend ?? 0)).toBeLessThanOrEqual(8.001)
+  expect(Math.max(...c.joints.map(j => j.gap))).toBeLessThanOrEqual(T)
+  for (const p of e!.pieces) expect(Math.abs(p.bend ?? 0)).toBeLessThanOrEqual(5.701)
   return c.open.length
 }
 
@@ -22,6 +22,11 @@ describe('closing with flex', () => {
   it('bends straight flex into the missing part of a circle', () => {
     // 12 curves leave a quarter turn: 63 studs of arc, so 16 segments.
     expect(closed(closeWithFlex(run('a'.repeat(12) + 'f'.repeat(16)), o))).toBe(0)
+  })
+  it('uses the joint slack only when there is no good fit', () => {
+    const gap = (e: Edit | null) => Math.max(...connect(e!.pieces, T).joints.map(j => j.gap))
+    expect(gap(closeWithFlex(run('a'.repeat(6) + 'f'.repeat(16) + 'a'.repeat(6)), o))).toBeLessThanOrEqual(0.5)
+    expect(closeWithFlex(run('a'.repeat(12) + 'f'.repeat(16)), { ...o, tolerance: 0.5 })).toBeNull()
   })
   it('works when the flex is in the middle, carrying the track behind it', () => {
     expect(closed(closeWithFlex(run('a'.repeat(6) + 'f'.repeat(16) + 'a'.repeat(6)), o))).toBe(0)

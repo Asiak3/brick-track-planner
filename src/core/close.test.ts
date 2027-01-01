@@ -12,7 +12,7 @@ const run = (keys: string) => {
 }
 const plenty = { ...emptyCounts(), straight: 50, curve: 50, flex: 40 }
 const close = (e: Edit, stock = plenty) => {
-  const t0 = performance.now(), r = autoClose(e, { limit: 8, tolerance: T, table, stock })
+  const t0 = performance.now(), r = autoClose(e, { limit: 5.7, tolerance: T, table, stock })
   expect(performance.now() - t0).toBeLessThan(4000)
   if (r) {
     const c = connect(r.pieces, T)
@@ -59,7 +59,7 @@ describe('close circuit', () => {
 describe('close several ends at once', () => {
   const at = (e: Edit, x: number, y: number, a = 0) => transform(e.pieces, { x: 0, y: 0 }, { x, y }, a)
   const all = (pieces: Edit['pieces'], stock = plenty, big = { enabled: true, w: 400, h: 300 }) => {
-    const r = closeAll({ pieces, active: null }, { limit: 8, tolerance: T, table: big, stock })
+    const r = closeAll({ pieces, active: null }, { limit: 5.7, tolerance: T, table: big, stock })
     if (!r) return r
     const c = connect(r.pieces, T)
     expect(findOverlaps(r.pieces, c).size).toBe(0)
@@ -99,7 +99,11 @@ it('uses few flex segments: curves and straights do the rest', () => {
   const e = run('wwaaaaaaaa'), moved = transform(e.pieces.slice(5), { x: 0, y: 0 }, { x: 18, y: -30 }, 0)
   const pieces = [...e.pieces.slice(0, 5), ...moved], end = { id: pieces[4].id, port: 0 }
   const c = connect(pieces, T), from = c.open.find(o => o.id === end.id)!, to = c.open.filter(o => o.id === moved[0].id)[0]
-  const r = autoClose({ pieces, active: from }, { limit: 8, tolerance: T, table, stock: plenty, target: to })!
+  // A tight S: one curve and a few segments, if they may bend 8°.
+  const shut = (limit: number) => autoClose({ pieces, active: from }, { limit, tolerance: T, table, stock: plenty, target: to })!
+  // Real flex needs the whole length for it, and some of the joint slack.
+  expect(connect(shut(5.7).pieces, T).open.length).toBe(c.open.length - 2)
+  const r = shut(8)
   const added = r.pieces.slice(pieces.length)
   expect(connect(r.pieces, T).open.length).toBe(c.open.length - 2)
   expect(added.filter(p => p.type === 'flex').length).toBeLessThanOrEqual(5)

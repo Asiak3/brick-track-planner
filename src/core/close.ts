@@ -80,6 +80,8 @@ export function dubins(from: Pose, to: Pose, radius = CURVE_RADIUS): number {
 /** Flex costs more than the rigid track it replaces, so it only covers what curves and straights cannot. */
 const FLEX_COST = 0.6
 const MAX_FLEX = 12
+/** Pieces that a fit which needs the joint slack is worth less than a good one. */
+const LOOSE_COST = 4
 
 interface Found { pieces: Piece[]; added: number; cost: number }
 /**
@@ -100,11 +102,13 @@ function search(edit: Edit, conn: Connections, from: OpenPort, to: OpenPort, o: 
   const heap = new Heap<Node>(), seen = new Map<number, number>()
   heap.push({ pose: { ...from.pose }, laid: null, parent: null, n: 0, straight: 0, curve: 0, flex: 0, g: 0, f: 0 })
   const chain = (n: Node) => { const out: Piece[] = []; for (let c: Node | null = n; c?.laid; c = c.parent) out.unshift(pieceOf(c.laid, c.parent!.pose.x, c.parent!.pose.y, newId())); return out }
+  // A fit that needs the joint slack: kept in reserve, so that it does not cut short the search for a good one.
+  let loose: Found | null = null
   for (let i = 0; ; i++) {
-    if (i % 64 === 0 && performance.now() > until) return best
+    if (i % 64 === 0 && performance.now() > until) return best ?? loose
     const node = heap.pop()
     // Nothing left that could beat the best mix of curves, straights and flex.
-    if (!node || node.f > longest || (best && node.f >= best.cost)) return best
+    if (!node || node.f > longest || (best && node.f >= best.cost)) return best ?? loose
     const d = dist(node.pose, goal)
     if (node.n && d <= exact && Math.abs(norm(node.pose.h - goal.h)) < 1) {
       const added = chain(node), pieces = [...edit.pieces, ...added]
@@ -119,18 +123,20 @@ function search(edit: Edit, conn: Connections, from: OpenPort, to: OpenPort, o: 
     if (use === 'bent' && o.limit > 0 && d < 4 * MAX_FLEX) {
       const least = Math.max(3, Math.ceil((dubins(node.pose, goal, flexRadius) - 0.5) / 4)), most = Math.min(stock.flex - node.flex, MAX_FLEX, least + 2)
       for (let n = least; n <= most && node.g + FLEX_COST * n < (best?.cost ?? Infinity) && performance.now() < until; n++) {
-        const bends = bendBetween(node.pose, goal, n, o.limit, o.tolerance)
-        if (!bends) continue
+        const fit = bendBetween(node.pose, goal, n, o.limit, o.tolerance)
+        if (!fit) continue
+        const { bends } = fit
         const added = chain(node)
         let at = node.pose
         for (const bend of bends) { const p = attach({ id: newId(), type: 'flex', x: 0, y: 0, a: 0, bend }, 0, at); added.push(p); at = worldPorts(p)[1] }
-        const cost = node.g + FLEX_COST * n + Math.max(...bends.map(Math.abs)) / o.limit
-        if (best && cost >= best.cost) continue
+        const cost = node.g + FLEX_COST * n + Math.max(...bends.map(Math.abs)) / o.limit + (fit.tight ? 0 : LOOSE_COST)
+        const rival: Found | null = fit.tight ? best : best ?? loose
+        if (rival && cost >= rival.cost) continue
         const pieces = [...edit.pieces, ...added], after = connect(pieces, o.tolerance)
         if (after.open.length !== conn.open.length - 2 || [...findOverlaps(pieces, after)].some(id => !before!.has(id))) continue
         if (inTable && findOutside(added, o.table).size) continue
         if (o.clear?.length) { const own = added.map(shapeOf); if (own.some(x => o.clear!.some(y => shapesHit(x, y)))) continue }
-        best = { pieces, added: added.length, cost }
+        if (fit.tight) best = { pieces, added: added.length, cost }; else loose = { pieces, added: added.length, cost }
       }
     }
     if (node.n >= MAX_PIECES) continue
